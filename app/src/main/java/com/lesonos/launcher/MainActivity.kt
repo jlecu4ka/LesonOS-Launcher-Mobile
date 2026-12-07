@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -68,6 +69,7 @@ import com.lesonos.launcher.data.api.LesonApiClient
 import com.lesonos.launcher.data.model.DistroServer
 import com.lesonos.launcher.data.model.LauncherSettings
 import com.lesonos.launcher.engine.GameSurfaceActivity
+import com.lesonos.launcher.engine.InstalledBedrockMod
 import com.lesonos.launcher.ui.LauncherTab
 import com.lesonos.launcher.ui.LauncherUiState
 import com.lesonos.launcher.ui.LauncherViewModel
@@ -80,6 +82,7 @@ import com.lesonos.launcher.ui.components.StatusDot
 import com.lesonos.launcher.ui.components.VoxelTransitionRequest
 import com.lesonos.launcher.ui.components.VoxelWaveDirection
 import com.lesonos.launcher.ui.screens.ConsoleScreen
+import com.lesonos.launcher.ui.screens.ModsScreen
 import com.lesonos.launcher.ui.screens.NewsScreen
 import com.lesonos.launcher.ui.screens.PlayScreen
 import com.lesonos.launcher.ui.screens.ProfileScreen
@@ -118,6 +121,12 @@ class MainActivity : ComponentActivity() {
                 if (uri != null) viewModel.importShaderPack(uri)
             }
 
+            val modPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri: Uri? ->
+                if (uri != null) viewModel.importLocalMod(uri)
+            }
+
             LesonOSTheme {
                 LesonLauncherRoot(
                     state = state,
@@ -135,6 +144,11 @@ class MainActivity : ComponentActivity() {
                     onDownloadFromGooglePlay = viewModel::downloadAndInstallFromGooglePlay,
                     onRequestIgnoreBattery = viewModel::requestIgnoreBatteryOptimizations,
                     onSelectServer = viewModel::selectServer,
+                    onToggleMod = viewModel::toggleMod,
+                    onDeleteMod = viewModel::deleteMod,
+                    onImportLocalMod = { modPicker.launch(arrayOf("*/*")) },
+                    onInstallGitHubMod = viewModel::installModFromGitHub,
+                    onOpenAddonInBedrock = viewModel::openAddonInBedrock,
                     onRefreshDistro = {
                         viewModel.refreshDistribution(showFeedback = true)
                         viewModel.refreshBedrockEnvironment()
@@ -221,6 +235,11 @@ private fun LesonLauncherRoot(
     onDownloadFromGooglePlay: () -> Unit,
     onRequestIgnoreBattery: () -> Unit,
     onSelectServer: (String) -> Unit,
+    onToggleMod: (String, Boolean) -> Unit,
+    onDeleteMod: (String) -> Unit,
+    onImportLocalMod: () -> Unit,
+    onInstallGitHubMod: (String, String) -> Unit,
+    onOpenAddonInBedrock: (InstalledBedrockMod) -> Unit,
     onRefreshDistro: () -> Unit,
     onRefreshBedrock: () -> Unit,
     onRefreshNews: () -> Unit,
@@ -308,6 +327,14 @@ private fun LesonLauncherRoot(
                             onOpenServers = { navigateToTab(LauncherTab.SERVERS) },
                             onOpenAllNews = { navigateToTab(LauncherTab.NEWS) },
                             onOpenUrl = onOpenUrl
+                        )
+                        LauncherTab.MODS -> ModsScreen(
+                            state = state,
+                            onToggleMod = onToggleMod,
+                            onDeleteMod = onDeleteMod,
+                            onImportLocalMod = onImportLocalMod,
+                            onInstallGitHubMod = onInstallGitHubMod,
+                            onOpenAddonInBedrock = onOpenAddonInBedrock
                         )
                         LauncherTab.SERVERS -> ServersScreen(
                             state = state,
@@ -522,6 +549,7 @@ private fun TopBrandHeader(
 private fun iconForTab(tab: LauncherTab): ImageVector = when (tab) {
     LauncherTab.PLAY -> Icons.Rounded.PlayArrow
     LauncherTab.SERVERS -> Icons.Rounded.Dns
+    LauncherTab.MODS -> Icons.Rounded.Extension
     LauncherTab.PROFILE -> Icons.Rounded.Person
     LauncherTab.NEWS -> Icons.Rounded.Newspaper
     LauncherTab.SETTINGS -> Icons.Rounded.Settings

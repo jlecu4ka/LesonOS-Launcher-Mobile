@@ -27,6 +27,8 @@ import com.lesonos.launcher.engine.BedrockManager
 import com.lesonos.launcher.engine.DetectedCoreEngine
 import com.lesonos.launcher.engine.GameSyncEngine
 import com.lesonos.launcher.engine.GooglePlayBedrockInstaller
+import com.lesonos.launcher.engine.InstalledBedrockMod
+import com.lesonos.launcher.engine.ModsManager
 import com.lesonos.launcher.engine.RuntimeCoreBridge
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +41,7 @@ import java.io.File
 enum class LauncherTab(val title: String) {
     PLAY("Играть"),
     SERVERS("Сервера"),
+    MODS("Моды"),
     PROFILE("Профиль"),
     NEWS("Новости"),
     SETTINGS("Настройки"),
@@ -62,6 +65,8 @@ data class LauncherUiState(
     val installedBedrock: InstalledBedrockInfo = InstalledBedrockInfo(),
     val bedrockVersions: List<BedrockVersionEntry> = emptyList(),
     val cachedBedrockApks: List<File> = emptyList(),
+    val installedMods: List<InstalledBedrockMod> = emptyList(),
+    val modsLoading: Boolean = false,
     val news: List<NewsItem> = emptyList(),
     val activityStats: ActivityStats = ActivityStats(),
     val skinBitmap: Bitmap? = null,
@@ -116,6 +121,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val msAuth = MicrosoftAuthClient(api.httpClient)
     val bedrockManager = BedrockManager(application, api.httpClient)
     val googlePlayInstaller = GooglePlayBedrockInstaller(application, api.httpClient)
+    val modsManager = ModsManager(application, api.httpClient)
     private val syncEngine = GameSyncEngine(application, api.httpClient)
     val coreBridge = RuntimeCoreBridge(application)
 
@@ -144,6 +150,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 totalDeviceRamMb = storage.totalDeviceRamMb,
                 installedBedrock = bedrockManager.getInstalledBedrock(),
                 cachedBedrockApks = bedrockManager.listCachedApks(),
+                installedMods = modsManager.listMods(),
                 detectedCores = coreBridge.detectCores(),
                 embeddedJreReady = coreBridge.hasEmbeddedJre25(),
                 deviceAbi = coreBridge.devicePrimaryAbi(),
@@ -187,6 +194,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 installedBedrock = bedrockManager.getInstalledBedrock(),
                 batteryOptimizationIgnored = bedrockManager.isBatteryOptimizationIgnored(),
                 cachedBedrockApks = bedrockManager.listCachedApks(),
+                installedMods = modsManager.listMods(),
                 detectedCores = coreBridge.detectCores(),
                 embeddedJreReady = coreBridge.hasEmbeddedJre25(),
                 shaderPacks = syncEngine.listShaderPacks(srvId)
@@ -323,6 +331,53 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun requestIgnoreBatteryOptimizations() {
         bedrockManager.requestIgnoreBatteryOptimizations()
         showToast("Отключите ограничения батареи для стабильного подключения")
+    }
+
+
+    // === BEDROCK MODS & ADDONS MANAGER (LeviLauncher-Android style) ===
+    fun refreshModsList() {
+        _uiState.update { it.copy(installedMods = modsManager.listMods()) }
+    }
+
+    fun toggleMod(modId: String, enabled: Boolean) {
+        val next = modsManager.toggleMod(modId, enabled)
+        _uiState.update { it.copy(installedMods = next) }
+    }
+
+    fun deleteMod(modId: String) {
+        val next = modsManager.deleteMod(modId)
+        _uiState.update { it.copy(installedMods = next) }
+        showToast("Мод удалён")
+    }
+
+    fun importLocalMod(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(modsLoading = true) }
+            val mod = modsManager.importLocalMod(uri)
+            _uiState.update {
+                it.copy(modsLoading = false, installedMods = modsManager.listMods())
+            }
+            if (mod != null) showToast("Добавлен мод: ${mod.name}")
+            else showToast("Не удалось импортировать файл мода")
+        }
+    }
+
+    fun installModFromGitHub(repo: String, name: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(modsLoading = true) }
+            val res = modsManager.installFromGitHub(repo, name)
+            _uiState.update {
+                it.copy(modsLoading = false, installedMods = modsManager.listMods())
+            }
+            res.onSuccess { mod -> showToast("Установлен мод ${mod.name} ${mod.version}") }
+                .onFailure { err -> showToast(err.message ?: "Ошибка установки мода") }
+        }
+    }
+
+    fun openAddonInBedrock(mod: InstalledBedrockMod) {
+        val ok = modsManager.openAddonInBedrock(mod)
+        if (ok) showToast("Импорт ${mod.fileName} открыт в Minecraft Bedrock")
+        else showToast("Установите Minecraft Bedrock для импорта аддонов")
     }
 
     fun openAuthModal() {
