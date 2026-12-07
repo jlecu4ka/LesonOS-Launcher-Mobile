@@ -1,33 +1,26 @@
-# LesonOS Launcher Mobile (Android)
+# LesonOS Launcher Mobile (Android Bedrock Edition)
 
-Официальный мобильный Android-лаунчер для экосистемы **LesonOS-MC** (`https://leson-os.online`), построенный на Kotlin + Jetpack Compose с единым неоновым дизайном и полным соответствием протоколам ПК-лаунчера.
+Официальный мобильный Android-лаунчер для экосистемы **LesonOS-MC** (`https://leson-os.online`), заточенный под **Minecraft Bedrock Edition + GeyserMC (`:19132`)** на ARM64 телефонах и планшетах.
 
-## Возможности
-- **Единый дизайн и сезонные темы с `leson-os.online`:**
-  - Тёмная неоновая палитра (`#050505`, акценты `#FF9800` / `#00E5FF` / `#B388FF`, стеклянные карточки, плавающие сферы, плавные переходы экранов).
+## Возможности (`v1.0.1`)
+- **Единый дизайн, сезонные темы и битмап-переходы с `leson-os.online`:**
+  - Тёмная неоновая палитра (`#050505`, `#FF9800` / `#00E5FF` / `#B388FF`), стеклянные карточки, плавающие сферы.
+  - Фирменный **Voxel-Dither битмап-переход** с изометрическим 3D-кубом и логотипом `LESONOS-MC` (порт `playMcVoxelTransition` с сайта) при навигации между вкладками.
   - Сезонные темы строго по датам сайта: Новый год (18 дек – 14 янв), Зима (дек–фев, снег), Весна (мар–май), Осень (сен–ноя), Хэллоуин (20–31 окт), **Лето = стоковая рыжая тема**.
+- **Мобильный Bedrock + GeyserMC:**
+  - Живое определение актуальной версии Bedrock на сервере Geyser (`leson-os.online:19132` через RakNet UDP ping + HTTP fallback) и сравнение с установленным `com.mojang.minecraftpe`.
+  - Выбор версии Bedrock, скачивание APK с прогресс-баром (из каталога `bedrock.json`, кастомной ссылки или импорта локального `.apk`), вызов системного установщика Android и доведение до запуска игры.
+  - **Без жёсткого автологина/автоподключения:** галочка «Автоподключение к серверу при запуске» вынесена на Главную и **выключена по умолчанию**.
+  - Вкладка **Сервера**: только 2 официальных маршрута — **Основной (RU — `leson-os.online:19132`)** и **Европа / Global (`eu.leson-os.online:19132`)**.
 - **Авторизация и Профиль:**
-  - Вход через `https://leson-os.online/launcher_auth.php` (2FA Email / TOTP, Offline UUID v3, ранг, баланс LeCoin, аватар).
-  - Официальный вход через **Microsoft OAuth** (Xbox Live → XSTS → Minecraft Profile).
-  - Вкладка **Профиль**: интерактивный 2D/3D просмотрщик скина (`/skin_api.php`, `/get_avatar.php`), ранг, баланс LeCoin, активность (`/activity_api.php`), быстрые переходы в профиль/магазин/кейсы на сайте.
-- **Сервера и запуск MC 26.3 Fabric (без 1.21.11):**
-  - Вкладка **Сервера**: только 2 официальных маршрута из `distribution.json` — **Основной (RU — `leson-os.online`)** и **Европа / Global (`eu.leson-os.online`)**.
-  - Автоматическая загрузка и MD5-проверка сборки **MC 26.3 Fabric + Fabulously Optimized + Simple Voice Chat 2.6.27**, автогенерация бинарного `servers.dat` с `acceptTextures = 1` для автопринятия `LesonPack`.
-  - Интеграция с открытыми Android-движками **ZalithLauncher 2 / MojoLauncher / PojavLauncher**, встроенный полноэкранный сенсорный HUD (`GameSurfaceActivity`) и быстрый вход в **Bedrock Edition (`leson-os.online:19132`)**.
-- **6 вкладок:** Играть, Сервера, Профиль, Новости (`rss.xml`), Настройки (RAM, OpenGL/Vulkan/Zink/GL4ES, сенсорное управление, шейдеры Iris), Консоль.
+  - Вход через `https://leson-os.online/launcher_auth.php` (2FA Email / TOTP, Offline UUID v3, ранг, баланс LeCoin, аватар) + Microsoft OAuth.
+  - Вкладка **Профиль**: интерактивный 2D/3D просмотрщик скина (`/skin_api.php`, `/get_avatar.php`), ранг, баланс LeCoin, активность, быстрые переходы в профиль/магазин/кейсы/Fluxer.
+- **Скрытый режим разработчика:**
+  - Экспериментальные функции Java Edition полностью скрыты с основного интерфейса и открываются только по ключу доступа разработчика в **Настройках** (`LESON-DEV-JAVA`).
 
-## Локальная сборка и тест на Waydroid / телефоне
+## Локальная сборка и установка (Waydroid + `adb`)
 ```bash
-# Сборка универсального APK
 ./gradlew assembleRelease
-
-# Сборка arm64-v8a APK
 ./gradlew assembleRelease -PBUILD_ABI=arm64-v8a
-
-# Установка и запуск в Waydroid + на подключённом телефоне/планшете через adb
 ./scripts/install_android.sh
 ```
-
-## GitHub Actions Secrets (для релизов и автодеплоя на сайт)
-- `SERVER_IP`, `SERVER_USER`, `SSH_PRIVATE_KEY` — SCP-загрузка `LesonOS-Launcher.apk` в `/opt/sites/minecraft/builds/LesonOS-Launcher.apk`.
-- Опционально (для постоянной релизной подписи APK): `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.

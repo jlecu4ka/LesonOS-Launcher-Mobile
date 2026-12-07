@@ -42,8 +42,7 @@ fun ProfileScreen(
     state: LauncherUiState,
     onOpenAuth: () -> Unit,
     onRefreshProfile: () -> Unit,
-    onOpenUrl: (String) -> Unit,
-    onImportShader: () -> Unit
+    onOpenUrl: (String) -> Unit
 ) {
     val palette = LocalLesonPalette.current
     val acc = state.selectedAccount
@@ -120,7 +119,7 @@ fun ProfileScreen(
                         }
                         if (acc != null) {
                             Text(
-                                text = "UUID: ${acc.uuid.take(18)}…  •  ${if (acc.type == AccountType.MICROSOFT) "MSA" else "LesonOS v3"}",
+                                text = "UUID: ${acc.uuid.take(18)}…  •  ${if (acc.type == AccountType.MICROSOFT) "Microsoft / Xbox" else "LesonOS v3"}",
                                 color = palette.textMute,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp
@@ -137,7 +136,6 @@ fun ProfileScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                // Balance + Activity stats row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -153,7 +151,7 @@ fun ProfileScreen(
                         state.activityStats.available && state.activityStats.rankPos != null ->
                             "⚡ ${state.activityStats.points} (#${state.activityStats.rankPos})"
                         state.activityStats.available -> "⚡ ${state.activityStats.points}"
-                        else -> "⚡ Синхр. на сайте"
+                        else -> "⚡ На сайте"
                     }
                     StatBox(
                         label = "АКТИВНОСТЬ",
@@ -183,7 +181,7 @@ fun ProfileScreen(
             )
         }
 
-        // Ecosystem Quick Links
+        // Ecosystem Quick Links (Clean Bedrock / Web actions — no Java Iris clutter)
         item {
             GlassCard {
                 Text(
@@ -218,7 +216,7 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         NeonSecondaryButton(
-                            text = "💎 Магазин",
+                            text = "💎 Магазин и донат",
                             onClick = { onOpenUrl("https://leson-os.online/#donate") },
                             modifier = Modifier.weight(1f)
                         )
@@ -233,8 +231,8 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         NeonSecondaryButton(
-                            text = "✨ Импорт шейдера Iris",
-                            onClick = onImportShader,
+                            text = "👕 Сменить скин на сайте",
+                            onClick = { onOpenUrl(profileUrl) },
                             accentBorder = true,
                             modifier = Modifier.weight(1f)
                         )

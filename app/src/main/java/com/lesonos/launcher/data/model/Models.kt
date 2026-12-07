@@ -50,9 +50,10 @@ data class DistroServer(
     val icon: String = "",
     val version: String = "26.3",
     val address: String = "leson-os.online",
+    val bedrockPort: Int = 19132,
     val minecraftVersion: String = "26.3",
     val mainServer: Boolean = false,
-    val autoconnect: Boolean = true,
+    val autoconnect: Boolean = false,
     val javaOptions: DistroJavaOptions = DistroJavaOptions(),
     val modules: List<DistroModule> = emptyList()
 )
@@ -92,6 +93,40 @@ data class ServerStatus(
     val online: Boolean = false,
     val players: Int = 0,
     val max: Int = 120
+)
+
+@Serializable
+data class GeyserBedrockStatus(
+    val online: Boolean = false,
+    val version: String = "26.52",
+    val protocolName: String = "1.26.51",
+    val protocolVersion: Int = 2193,
+    val playersOnline: Int = 0,
+    val playersMax: Int = 120,
+    val pingMs: Int = -1,
+    val motd: String = "LESONOS-MC"
+)
+
+@Serializable
+data class BedrockVersionEntry(
+    val version: String,
+    val label: String,
+    val notes: String = "",
+    val recommended: Boolean = false,
+    val downloadUrl: String = "",
+    val fallbackStoreUrl: String = "https://play.google.com/store/apps/details?id=com.mojang.minecraftpe"
+)
+
+@Serializable
+data class BedrockCatalogResponse(
+    val latest: String = "",
+    val versions: List<BedrockVersionEntry> = emptyList()
+)
+
+data class InstalledBedrockInfo(
+    val installed: Boolean = false,
+    val versionName: String = "",
+    val versionCode: Long = 0L
 )
 
 @Serializable
@@ -170,6 +205,16 @@ enum class LaunchEngineMode(val id: String, val title: String, val subtitle: Str
 
 @Serializable
 data class LauncherSettings(
+    // Bedrock-first primary settings
+    val selectedServerId: String = "LesonOS-Main-RU",
+    val selectedBedrockVersion: String = "auto",
+    val autoConnectOnLaunch: Boolean = false, // OFF by default per user requirement!
+    val voxelTransitionsEnabled: Boolean = true,
+    val customBedrockApkUrl: String = "",
+    val bedrockCatalogUrl: String = "https://leson-os.online/launcher/bedrock.json",
+
+    // Hidden Developer Mode (Java Experiments only when unlocked with Dev Key)
+    val devJavaUnlocked: Boolean = false,
     val ramMaxMb: Int = 3072,
     val ramMinMb: Int = 1024,
     val rendererId: String = RendererBackend.MOBILE_GLUES.id,
@@ -181,11 +226,10 @@ data class LauncherSettings(
     val touchSensitivity: Float = 1.0f,
     val irisShadersEnabled: Boolean = true,
     val selectedShaderPack: String = "",
-    val autoConnect: Boolean = true,
+    val autoConnect: Boolean = false,
     val autoAcceptResourcePack: Boolean = true,
     val renderScalePercent: Int = 85,
-    val jvmExtraArgs: String = "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:MaxGCPauseMillis=50",
-    val selectedServerId: String = "LesonOS-Main-RU"
+    val jvmExtraArgs: String = "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:MaxGCPauseMillis=50"
 )
 
 enum class LogLevel { INFO, WARN, ERROR, SUCCESS }

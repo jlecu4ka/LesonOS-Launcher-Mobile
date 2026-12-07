@@ -23,12 +23,18 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lesonos.launcher.BuildConfig
@@ -49,16 +55,36 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     state: LauncherUiState,
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onSelectBedrockVersion: (String) -> Unit,
+    onDownloadSelectedBedrock: () -> Unit,
+    onImportLocalApk: () -> Unit,
+    onInstallCachedApk: (File) -> Unit,
+    onClearBedrockCache: () -> Unit,
+    onOpenInstallPermission: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onUnlockDevKey: (String) -> Boolean,
+    onLockDevMode: () -> Unit,
+    // Hidden Developer-only Java callbacks
+    onLaunchDevJava: () -> Unit,
     onImportShaderPack: () -> Unit,
     onDeleteShaderPack: (File) -> Unit,
-    onClearCache: () -> Unit,
-    onCheckUpdates: () -> Unit,
-    onOpenUrl: (String) -> Unit,
-    onTestTouchHud: () -> Unit
+    onClearJavaCache: () -> Unit,
+    onTestTouchHud: () -> Unit,
+    onOpenUrl: (String) -> Unit
 ) {
     val palette = LocalLesonPalette.current
     val s = state.settings
-    val maxRamSlider = ((state.totalDeviceRamMb * 0.72f).roundToInt() / 256 * 256).coerceIn(2048, 8192)
+    var devKeyInput by remember { mutableStateOf("") }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = palette.primary,
+        unfocusedBorderColor = palette.border,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        focusedLabelColor = palette.primary,
+        unfocusedLabelColor = palette.textDim,
+        cursorColor = palette.primary
+    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -79,7 +105,7 @@ fun SettingsScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "v${BuildConfig.VERSION_NAME} • ABI: ${state.deviceAbi} • ОЗУ: ${(state.totalDeviceRamMb / 1024f).let { String.format("%.1f", it) }} ГБ",
+                        text = "v${BuildConfig.VERSION_NAME} • ${state.deviceAbi} • Bedrock / GeyserMC",
                         color = palette.textDim,
                         fontSize = 11.sp
                     )
@@ -108,292 +134,315 @@ fun SettingsScreen(
             }
         }
 
-        // 1. RAM Allocation
+        // 1. Bedrock Version & APK Installer Management
         item {
             GlassCard {
-                Text("Оперативная память (RAM / JVM)", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Spacer(Modifier.height(4.dp))
                 Text(
-                    "Выделено максимум: ${s.ramMaxMb} МБ (рекомендуется 2048–4096 МБ для MC 26.3 Fabric)",
+                    text = "Minecraft Bedrock Edition (ARM / Планшет)",
+                    color = palette.text,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                val instLabel = if (state.installedBedrock.installed) {
+                    "Установлено: ${state.installedBedrock.versionName.ifBlank { "Да" }}"
+                } else "Не установлен на устройстве"
+                Text(
+                    text = "$instLabel • Актуальная на сервере Geyser: ${state.geyserStatus.version}",
                     color = palette.textDim,
                     fontSize = 12.sp
                 )
-                Slider(
-                    value = s.ramMaxMb.coerceIn(1024, maxRamSlider).toFloat(),
-                    onValueChange = { v ->
-                        val stepped = (v.roundToInt() / 256) * 256
-                        onUpdateSettings { cur ->
-                            cur.copy(
-                                ramMaxMb = stepped.coerceAtLeast(1024),
-                                ramMinMb = cur.ramMinMb.coerceAtMost(stepped.coerceAtLeast(1024))
-                            )
-                        }
-                    },
-                    valueRange = 1024f..maxRamSlider.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = palette.primary,
-                        activeTrackColor = palette.primary,
-                        inactiveTrackColor = Color(0x22FFFFFF)
-                    )
-                )
-                Text("Минимум (-Xms): ${s.ramMinMb} МБ", color = palette.textDim, fontSize = 12.sp)
-                Slider(
-                    value = s.ramMinMb.coerceIn(512, s.ramMaxMb).toFloat(),
-                    onValueChange = { v ->
-                        val stepped = (v.roundToInt() / 256) * 256
-                        onUpdateSettings { it.copy(ramMinMb = stepped.coerceIn(512, it.ramMaxMb)) }
-                    },
-                    valueRange = 512f..s.ramMaxMb.coerceAtLeast(1024).toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = palette.accent,
-                        activeTrackColor = palette.accent,
-                        inactiveTrackColor = Color(0x22FFFFFF)
-                    )
-                )
-                Text("Масштаб рендера: ${s.renderScalePercent}%", color = palette.textDim, fontSize = 12.sp)
-                Slider(
-                    value = s.renderScalePercent.toFloat(),
-                    onValueChange = { v ->
-                        onUpdateSettings { it.copy(renderScalePercent = (v.roundToInt() / 5) * 5) }
-                    },
-                    valueRange = 50f..100f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = palette.accent2,
-                        activeTrackColor = palette.accent2,
-                        inactiveTrackColor = Color(0x22FFFFFF)
-                    )
-                )
-            }
-        }
-
-        // 2. Graphics Renderer (OpenGL / Vulkan / Zink / GL4ES)
-        item {
-            GlassCard {
-                Text("Графический рендер (OpenGL / Vulkan / Zink)", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Spacer(Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RendererBackend.entries.forEach { backend ->
-                        val selected = s.rendererId == backend.id
-                        SelectableOptionRow(
-                            title = backend.title,
-                            subtitle = backend.subtitle,
-                            selected = selected,
-                            onClick = { onUpdateSettings { it.copy(rendererId = backend.id) } }
-                        )
-                    }
-                }
-            }
-        }
-
-        // 3. Touch Controls
-        item {
-            GlassCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Сенсорное управление", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Switch(
-                        checked = s.touchControlsEnabled,
-                        onCheckedChange = { checked -> onUpdateSettings { it.copy(touchControlsEnabled = checked) } },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = palette.primary)
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TouchLayoutPreset.entries.forEach { preset ->
-                        SelectableOptionRow(
-                            title = preset.title,
-                            subtitle = "Раскладка HUD: ${preset.id}",
-                            selected = s.touchLayoutId == preset.id,
-                            onClick = { onUpdateSettings { it.copy(touchLayoutId = preset.id) } }
-                        )
-                    }
-                }
                 Spacer(Modifier.height(10.dp))
-                Text("Прозрачность кнопок: ${(s.touchOpacity * 100).roundToInt()}%", color = palette.textDim, fontSize = 12.sp)
-                Slider(
-                    value = s.touchOpacity,
-                    onValueChange = { v -> onUpdateSettings { it.copy(touchOpacity = v) } },
-                    valueRange = 0.25f..1.0f,
-                    colors = SliderDefaults.colors(thumbColor = palette.primary, activeTrackColor = palette.primary)
-                )
-                Text("Размер кнопок: ${(s.touchScale * 100).roundToInt()}%", color = palette.textDim, fontSize = 12.sp)
-                Slider(
-                    value = s.touchScale,
-                    onValueChange = { v -> onUpdateSettings { it.copy(touchScale = v) } },
-                    valueRange = 0.7f..1.4f,
-                    colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent)
-                )
-                NeonSecondaryButton(
-                    text = "🎮 Проверить сенсорный HUD",
-                    onClick = onTestTouchHud,
-                    accentBorder = true,
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    state.bedrockVersions.forEach { ver ->
+                        val selected = state.selectedBedrockEntry?.version == ver.version
+                        SelectableOptionRow(
+                            title = ver.label,
+                            subtitle = ver.notes,
+                            selected = selected,
+                            onClick = { onSelectBedrockVersion(ver.version) }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = s.customBedrockApkUrl,
+                    onValueChange = { url -> onUpdateSettings { it.copy(customBedrockApkUrl = url) } },
+                    label = { Text("Прямая ссылка на APK Bedrock (опционально)") },
+                    placeholder = { Text("https://.../Minecraft-Bedrock-arm64.apk", color = palette.textMute, fontSize = 11.sp) },
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Color.White),
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-            }
-        }
 
-        // 4. Iris Shaders & Profile Options
-        item {
-            GlassCard {
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Шейдеры Iris (MC 26.3)", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("Включён мод Iris 1.12.3 + Sodium 0.9.4", color = palette.textDim, fontSize = 11.sp)
-                    }
-                    Switch(
-                        checked = s.irisShadersEnabled,
-                        onCheckedChange = { c -> onUpdateSettings { it.copy(irisShadersEnabled = c) } },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = palette.primary)
+                    NeonPrimaryButton(
+                        text = "⬇ СКАЧАТЬ APK",
+                        onClick = onDownloadSelectedBedrock,
+                        modifier = Modifier.weight(1f)
+                    )
+                    NeonSecondaryButton(
+                        text = "📦 Выбрать .APK",
+                        onClick = onImportLocalApk,
+                        accentBorder = true
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                if (state.shaderPacks.isEmpty()) {
+
+                if (state.cachedBedrockApks.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "Папка shaderpacks пуста. Импортируйте .zip шейдер (например Complementary / BSL / MakeUp).",
+                        text = "Скачанные APK установщики:",
                         color = palette.textMute,
-                        fontSize = 12.sp
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
                     )
-                } else {
+                    Spacer(Modifier.height(6.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.shaderPacks.forEach { file ->
-                            val active = s.selectedShaderPack == file.name
+                        state.cachedBedrockApks.forEach { apk ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (active) palette.primary.copy(alpha = 0.16f) else palette.glass)
-                                    .border(1.dp, if (active) palette.primary else palette.border, RoundedCornerShape(10.dp))
-                                    .clickable { onUpdateSettings { it.copy(selectedShaderPack = file.name, irisShadersEnabled = true) } }
+                                    .background(palette.glass)
+                                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
                                     .padding(horizontal = 12.dp, vertical = 9.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(file.name, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(apk.name, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${apk.length() / (1024 * 1024)} МБ", color = palette.textMute, fontSize = 10.sp)
+                                }
                                 Text(
-                                    "✕",
-                                    color = palette.danger,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clickable { onDeleteShaderPack(file) }.padding(start = 10.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                NeonSecondaryButton(
-                    text = "✨ Импортировать шейдерпак (.zip)",
-                    onClick = onImportShaderPack,
-                    accentBorder = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(10.dp))
-                SettingToggleRow(
-                    title = "Автоподключение к серверу при запуске",
-                    checked = s.autoConnect,
-                    onCheckedChange = { c -> onUpdateSettings { it.copy(autoConnect = c) } }
-                )
-                SettingToggleRow(
-                    title = "Автопринятие ресурспаков (servers.dat acceptTextures=1)",
-                    checked = s.autoAcceptResourcePack,
-                    onCheckedChange = { c -> onUpdateSettings { it.copy(autoAcceptResourcePack = c) } }
-                )
-            }
-        }
-
-        // 5. Java Launch Core Integration (Zalith / Mojo / Pojav / Embedded)
-        item {
-            GlassCard {
-                Text("Движок запуска MC Java (Core)", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Интеграция с открытыми ядрами Android MC Java (ZalithLauncher 2 / MojoLauncher / PojavLauncher) + встроенный HUD.",
-                    color = palette.textDim,
-                    fontSize = 12.sp
-                )
-                Spacer(Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LaunchEngineMode.entries.forEach { mode ->
-                        SelectableOptionRow(
-                            title = mode.title,
-                            subtitle = mode.subtitle,
-                            selected = s.launchEngineId == mode.id,
-                            onClick = { onUpdateSettings { it.copy(launchEngineId = mode.id) } }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("Обнаруженные ядра на устройстве:", color = palette.textMute, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.detectedCores.forEach { core ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.glass)
-                                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(core.label, color = palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                            if (core.installed) {
-                                BadgePill("УСТАНОВЛЕНО", palette.success)
-                            } else {
-                                Text(
-                                    text = "Скачать ↗",
-                                    color = palette.accent,
+                                    text = "Установить",
+                                    color = palette.primary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clickable { onOpenUrl(core.downloadUrl) }
+                                    modifier = Modifier.clickable { onInstallCachedApk(apk) }
                                 )
                             }
                         }
                     }
                 }
-            }
-        }
 
-        // 6. JVM Args & Maintenance
-        item {
-            GlassCard {
-                Text("Флаги JVM и обслуживание", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = s.jvmExtraArgs,
-                    onValueChange = { v -> onUpdateSettings { it.copy(jvmExtraArgs = v) } },
-                    label = { Text("Дополнительные JVM-флаги") },
-                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Color.White),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.primary,
-                        unfocusedBorderColor = palette.border,
-                        focusedLabelColor = palette.primary,
-                        unfocusedLabelColor = palette.textDim
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     NeonSecondaryButton(
-                        text = "🗑 Очистить кэш",
-                        onClick = onClearCache,
+                        text = "Разрешение установки APK",
+                        onClick = onOpenInstallPermission,
                         modifier = Modifier.weight(1f)
                     )
                     NeonSecondaryButton(
-                        text = "GitHub Releases ↗",
-                        onClick = { onOpenUrl("https://github.com/${BuildConfig.GITHUB_REPO}/releases") },
-                        modifier = Modifier.weight(1f)
+                        text = "🗑 Очистить APK",
+                        onClick = onClearBedrockCache
+                    )
+                }
+            }
+        }
+
+        // 2. Interface & Launch Behavior
+        item {
+            GlassCard {
+                Text("Интерфейс и запуск", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Spacer(Modifier.height(8.dp))
+                SettingToggleRow(
+                    title = "Битмап Voxel-переходы при навигации (как на сайте)",
+                    checked = s.voxelTransitionsEnabled,
+                    onCheckedChange = { c -> onUpdateSettings { it.copy(voxelTransitionsEnabled = c) } }
+                )
+                SettingToggleRow(
+                    title = "Автоподключение к серверу при запуске Bedrock",
+                    checked = s.autoConnectOnLaunch,
+                    onCheckedChange = { c -> onUpdateSettings { it.copy(autoConnectOnLaunch = c) } }
+                )
+                Spacer(Modifier.height(8.dp))
+                NeonSecondaryButton(
+                    text = "GitHub Releases ↗",
+                    onClick = { onOpenUrl("https://github.com/${BuildConfig.GITHUB_REPO}/releases") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // 3. Discreet Developer Access Gate (keeps Java experiments completely hidden by default)
+        item {
+            GlassCard(highlighted = s.devJavaUnlocked) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (s.devJavaUnlocked) "Режим разработчика (активен)" else "Доступ разработчика",
+                        color = if (s.devJavaUnlocked) palette.primary else palette.textDim,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    if (s.devJavaUnlocked) {
+                        BadgePill("DEV KEY OK", palette.success)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+
+                if (!s.devJavaUnlocked) {
+                    Text(
+                        text = "Скрытые экспериментальные функции доступны только по ключу разработчика.",
+                        color = palette.textMute,
+                        fontSize = 11.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = devKeyInput,
+                            onValueChange = { devKeyInput = it },
+                            label = { Text("Ключ разработчика") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeonSecondaryButton(
+                            text = "Открыть",
+                            accentBorder = true,
+                            onClick = {
+                                if (onUnlockDevKey(devKeyInput)) {
+                                    devKeyInput = ""
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Экспериментальный модуль Java Edition (MC 26.3 Fabric) разблокирован для тестирования.",
+                        color = palette.textDim,
+                        fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    val maxRamSlider = ((state.totalDeviceRamMb * 0.72f).roundToInt() / 256 * 256).coerceIn(2048, 8192)
+                    Text("JVM RAM: ${s.ramMaxMb} МБ", color = palette.textDim, fontSize = 12.sp)
+                    Slider(
+                        value = s.ramMaxMb.coerceIn(1024, maxRamSlider).toFloat(),
+                        onValueChange = { v ->
+                            val stepped = (v.roundToInt() / 256) * 256
+                            onUpdateSettings { it.copy(ramMaxMb = stepped.coerceAtLeast(1024)) }
+                        },
+                        valueRange = 1024f..maxRamSlider.toFloat(),
+                        colors = SliderDefaults.colors(thumbColor = palette.primary, activeTrackColor = palette.primary)
+                    )
+
+                    Text("Рендер Java:", color = palette.textMute, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RendererBackend.entries.forEach { backend ->
+                            SelectableOptionRow(
+                                title = backend.title,
+                                subtitle = backend.subtitle,
+                                selected = s.rendererId == backend.id,
+                                onClick = { onUpdateSettings { it.copy(rendererId = backend.id) } }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Text("Сенсорный HUD (Java):", color = palette.textMute, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TouchLayoutPreset.entries.forEach { preset ->
+                            SelectableOptionRow(
+                                title = preset.title,
+                                subtitle = "HUD: ${preset.id}",
+                                selected = s.touchLayoutId == preset.id,
+                                onClick = { onUpdateSettings { it.copy(touchLayoutId = preset.id) } }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Text("Движок запуска (Java):", color = palette.textMute, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LaunchEngineMode.entries.forEach { mode ->
+                            SelectableOptionRow(
+                                title = mode.title,
+                                subtitle = mode.subtitle,
+                                selected = s.launchEngineId == mode.id,
+                                onClick = { onUpdateSettings { it.copy(launchEngineId = mode.id) } }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NeonPrimaryButton(
+                            text = "▶ ТЕСТ JAVA 26.3",
+                            onClick = onLaunchDevJava,
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeonSecondaryButton(
+                            text = "HUD",
+                            onClick = onTestTouchHud
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NeonSecondaryButton(
+                            text = "✨ Шейдер Iris",
+                            onClick = onImportShaderPack,
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeonSecondaryButton(
+                            text = "🗑 Кэш Java",
+                            onClick = onClearJavaCache
+                        )
+                    }
+
+                    if (state.shaderPacks.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        state.shaderPacks.forEach { file ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 3.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(file.name, color = palette.textDim, fontSize = 11.sp)
+                                Text(
+                                    "✕",
+                                    color = palette.danger,
+                                    modifier = Modifier.clickable { onDeleteShaderPack(file) }
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    NeonSecondaryButton(
+                        text = "🔒 Скрыть режим разработчика",
+                        onClick = onLockDevMode,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -425,7 +474,9 @@ private fun SelectableOptionRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, color = if (selected) Color.White else palette.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = palette.textDim, fontSize = 11.sp, lineHeight = 14.sp)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, color = palette.textDim, fontSize = 11.sp, lineHeight = 14.sp)
+            }
         }
         if (selected) {
             Box(

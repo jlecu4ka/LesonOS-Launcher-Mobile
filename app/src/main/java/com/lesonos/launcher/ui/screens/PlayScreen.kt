@@ -3,9 +3,12 @@ package com.lesonos.launcher.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -29,7 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lesonos.launcher.data.model.NewsItem
-import com.lesonos.launcher.data.model.RendererBackend
+import com.lesonos.launcher.engine.BedrockManager
 import com.lesonos.launcher.ui.LauncherUiState
 import com.lesonos.launcher.ui.components.BadgePill
 import com.lesonos.launcher.ui.components.GlassCard
@@ -38,26 +43,33 @@ import com.lesonos.launcher.ui.components.NeonSecondaryButton
 import com.lesonos.launcher.ui.components.StatusDot
 import com.lesonos.launcher.ui.theme.LocalLesonPalette
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlayScreen(
     state: LauncherUiState,
-    onPlayJava: () -> Unit,
-    onPlayBedrock: () -> Unit,
+    onPlayOrInstallBedrock: () -> Unit,
+    onDownloadSelectedBedrock: () -> Unit,
+    onImportLocalApk: () -> Unit,
+    onAddServerToBedrock: () -> Unit,
+    onSelectBedrockVersion: (String) -> Unit,
+    onToggleAutoConnect: (Boolean) -> Unit,
+    onRefreshBedrock: () -> Unit,
     onOpenServers: () -> Unit,
     onOpenAllNews: () -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
     val palette = LocalLesonPalette.current
     val server = state.activeServer
-    val renderer = RendererBackend.fromId(state.settings.rendererId)
+    val installed = state.installedBedrock
+    val geyser = state.geyserStatus
+    val selectedVer = state.selectedBedrockEntry
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Hero Card matching PC Launcher & leson-os.online
+        // Hero Card — 100% Mobile Minecraft Bedrock + GeyserMC
         item {
             GlassCard(
                 highlighted = true,
@@ -78,9 +90,9 @@ fun PlayScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        StatusDot(online = state.serverStatus.online)
+                        StatusDot(online = geyser.online || state.serverStatus.online)
                         Text(
-                            text = "ОФИЦИАЛЬНЫЙ МОБИЛЬНЫЙ ЛАУНЧЕР",
+                            text = "BEDROCK EDITION • GEYSER",
                             color = palette.primary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -96,7 +108,7 @@ fun PlayScreen(
                     text = server.name,
                     style = TextStyle(
                         brush = Brush.linearGradient(listOf(Color.White, palette.primary, palette.accent)),
-                        fontSize = 24.sp,
+                        fontSize = 23.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = (-0.5).sp
                     )
@@ -105,36 +117,125 @@ fun PlayScreen(
                 Spacer(Modifier.height(6.dp))
 
                 Text(
-                    text = server.description.ifBlank {
-                        "MC 26.3 Fabric + Fabulously Optimized + Simple Voice Chat. Автопринятие ресурспаков LesonPack."
-                    },
+                    text = "Мобильный вход на LesonOS-MC через GeyserMC. Поддержка ARM64 телефонов и планшетов.",
                     color = palette.textDim,
                     fontSize = 13.sp,
-                    lineHeight = 19.sp
+                    lineHeight = 18.sp
                 )
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
 
-                // 4 Meta Chips (2x2 grid for mobile readability)
+                // 4 Live Bedrock Status Chips
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    MetaChip("АДРЕС", server.address, Modifier.weight(1f))
-                    MetaChip("ВЕРСИЯ", "MC ${server.minecraftVersion} Fabric", Modifier.weight(1f))
+                    MetaChip(
+                        label = "АКТУАЛЬНАЯ GEYSER",
+                        value = "Bedrock ${geyser.version}",
+                        accentColor = palette.success,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetaChip(
+                        label = "УСТАНОВЛЕНО",
+                        value = if (installed.installed) {
+                            installed.versionName.ifBlank { "Установлен ✓" }
+                        } else "Не установлен",
+                        accentColor = if (installed.installed) palette.accent else palette.danger,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    MetaChip("ПАМЯТЬ", "${state.settings.ramMaxMb} МБ • Java ${server.javaOptions.suggestedMajor}+", Modifier.weight(1f))
-                    MetaChip("РЕНДЕР", renderer.id.uppercase(), Modifier.weight(1f))
+                    MetaChip(
+                        label = "СЕРВЕР (UDP)",
+                        value = "${server.address}:${server.bedrockPort}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetaChip(
+                        label = "ПИНГ / ОНЛАЙН",
+                        value = buildString {
+                            val on = if (geyser.online) geyser.playersOnline else state.serverStatus.players
+                            val mx = if (geyser.online) geyser.playersMax else state.serverStatus.max
+                            append("$on/$mx")
+                            if (geyser.pingMs > 0) append(" • ${geyser.pingMs} ms")
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
-                // Download / Sync Progress Bar
+                // Bedrock Version Selector
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ВЫБОР ВЕРСИИ BEDROCK",
+                        color = palette.textMute,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Text(
+                        text = "↻ Проверить",
+                        color = palette.accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable(onClick = onRefreshBedrock)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    state.bedrockVersions.forEach { entry ->
+                        val isSel = selectedVer?.version == entry.version
+                        val shape = RoundedCornerShape(10.dp)
+                        Row(
+                            modifier = Modifier
+                                .clip(shape)
+                                .background(if (isSel) palette.primary.copy(alpha = 0.22f) else palette.glass)
+                                .border(1.dp, if (isSel) palette.primary else palette.border, shape)
+                                .clickable { onSelectBedrockVersion(entry.version) }
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = entry.version,
+                                color = if (isSel) Color.White else palette.textDim,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (entry.recommended) {
+                                Text(
+                                    text = "★ GEYSER",
+                                    color = palette.success,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+                }
+                if (selectedVer != null && selectedVer.notes.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = selectedVer.notes,
+                        color = palette.textDim,
+                        fontSize = 11.sp
+                    )
+                }
+
+                // Download Progress Bar
                 AnimatedVisibility(visible = state.syncProgress.active) {
-                    Column(modifier = Modifier.padding(top = 16.dp)) {
+                    Column(modifier = Modifier.padding(top = 14.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -177,72 +278,143 @@ fun PlayScreen(
                     }
                 }
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(14.dp))
 
-                // Primary Play Button
+                // Optional Auto-Connect Checkbox (OFF by default!)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x0AFFFFFF))
+                        .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                        .clickable { onToggleAutoConnect(!state.settings.autoConnectOnLaunch) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = state.settings.autoConnectOnLaunch,
+                        onCheckedChange = onToggleAutoConnect,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = palette.primary,
+                            checkmarkColor = Color.Black,
+                            uncheckedColor = palette.textDim
+                        )
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Автоподключение к серверу при запуске",
+                            color = palette.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (state.settings.autoConnectOnLaunch)
+                                "Передаст ${server.address}:${server.bedrockPort} при старте игры"
+                            else
+                                "Выключено — откроет чистый Minecraft Bedrock без автологина",
+                            color = palette.textMute,
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // Primary Action Button: Launch if installed, otherwise Download & Install selected version
+                val primaryLabel = when {
+                    state.syncProgress.active -> "⏳ ЗАГРУЗКА BEDROCK ${selectedVer?.version.orEmpty()}..."
+                    installed.installed -> "▶ ИГРАТЬ В MINECRAFT BEDROCK"
+                    else -> "⬇ СКАЧАТЬ И УСТАНОВИТЬ BEDROCK ${selectedVer?.version ?: geyser.version}"
+                }
                 NeonPrimaryButton(
-                    text = if (state.syncProgress.active) "⏳ СИНХРОНИЗАЦИЯ MC 26.3..." else "▶ ИГРАТЬ (JAVA 26.3 FABRIC)",
-                    onClick = onPlayJava,
+                    text = primaryLabel,
+                    onClick = onPlayOrInstallBedrock,
                     enabled = !state.syncProgress.active,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 Spacer(Modifier.height(10.dp))
 
-                // Secondary quick actions
+                // Secondary Bedrock Controls
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (installed.installed) {
+                        NeonSecondaryButton(
+                            text = "+ Добавить сервер",
+                            onClick = onAddServerToBedrock,
+                            accentBorder = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeonSecondaryButton(
+                            text = "⬇ Скачать ${selectedVer?.version ?: ""}",
+                            onClick = onDownloadSelectedBedrock,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        NeonSecondaryButton(
+                            text = "📦 Локальный .APK",
+                            onClick = onImportLocalApk,
+                            accentBorder = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeonSecondaryButton(
+                            text = "Google Play ↗",
+                            onClick = { onOpenUrl(BedrockManager.PLAY_STORE_URL) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     NeonSecondaryButton(
-                        text = "◈ Сменить сервер",
+                        text = "◈ Выбрать маршрут (RU / EU)",
                         onClick = onOpenServers,
                         modifier = Modifier.weight(1f)
                     )
-                    NeonSecondaryButton(
-                        text = "⚡ Bedrock :19132",
-                        onClick = onPlayBedrock,
-                        accentBorder = true,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (installed.installed) {
+                        NeonSecondaryButton(
+                            text = "📦 Свой .APK",
+                            onClick = onImportLocalApk
+                        )
+                    }
                 }
             }
         }
 
-        // Quick Modpack & Core Status Banner
-        item {
-            GlassCard(
-                contentPadding = PaddingValues(14.dp),
-                onClick = onOpenSettings
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Сборка Fabulously Optimized + VoiceChat 26.3",
-                            color = palette.text,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                        val installedCores = state.detectedCores.filter { it.installed }
-                        val coreText = if (installedCores.isNotEmpty()) {
-                            "Движок готов: ${installedCores.first().label}"
-                        } else {
-                            "Встроенный HUD-контейнер + автосинк 9 модов + servers.dat (acceptTextures=1)"
+        // Compatibility notice if installed Bedrock differs from live Geyser
+        if (installed.installed && !state.isBedrockCompatible && geyser.online) {
+            item {
+                GlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Доступна актуальная версия Bedrock ${geyser.version}",
+                                color = palette.primary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = "Установлено: ${installed.versionName} • Geyser на сервере работает на ${geyser.version} (${geyser.protocolName}).",
+                                color = palette.textDim,
+                                fontSize = 11.sp
+                            )
                         }
-                        Text(
-                            text = coreText,
-                            color = palette.textDim,
-                            fontSize = 11.sp
+                        NeonSecondaryButton(
+                            text = "Обновить",
+                            onClick = onDownloadSelectedBedrock,
+                            accentBorder = true
                         )
                     }
-                    BadgePill(
-                        text = if (state.settings.irisShadersEnabled) "IRIS ON" else "SODIUM",
-                        color = palette.accent2
-                    )
                 }
             }
         }
@@ -285,7 +457,12 @@ fun PlayScreen(
 }
 
 @Composable
-private fun MetaChip(label: String, value: String, modifier: Modifier = Modifier) {
+private fun MetaChip(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    accentColor: Color = Color.White
+) {
     val palette = LocalLesonPalette.current
     Column(
         modifier = modifier
@@ -297,13 +474,13 @@ private fun MetaChip(label: String, value: String, modifier: Modifier = Modifier
         Text(
             text = label,
             color = palette.textMute,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.6.sp
         )
         Text(
             text = value,
-            color = palette.text,
+            color = accentColor,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,

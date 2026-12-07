@@ -12,14 +12,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,7 +28,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,6 +46,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.lesonos.launcher.data.api.LesonApiClient
+import com.lesonos.launcher.data.model.DistroServer
+import com.lesonos.launcher.data.model.LauncherSettings
 import com.lesonos.launcher.engine.GameSurfaceActivity
 import com.lesonos.launcher.ui.LauncherTab
 import com.lesonos.launcher.ui.LauncherUiState
@@ -74,7 +74,10 @@ import com.lesonos.launcher.ui.LauncherViewModel
 import com.lesonos.launcher.ui.components.AmbientNeonBackground
 import com.lesonos.launcher.ui.components.AuthDialog
 import com.lesonos.launcher.ui.components.BadgePill
+import com.lesonos.launcher.ui.components.McVoxelTransitionOverlay
 import com.lesonos.launcher.ui.components.StatusDot
+import com.lesonos.launcher.ui.components.VoxelTransitionRequest
+import com.lesonos.launcher.ui.components.VoxelWaveDirection
 import com.lesonos.launcher.ui.screens.ConsoleScreen
 import com.lesonos.launcher.ui.screens.NewsScreen
 import com.lesonos.launcher.ui.screens.PlayScreen
@@ -83,10 +86,17 @@ import com.lesonos.launcher.ui.screens.ServersScreen
 import com.lesonos.launcher.ui.screens.SettingsScreen
 import com.lesonos.launcher.ui.theme.LesonOSTheme
 import com.lesonos.launcher.ui.theme.LocalLesonPalette
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: LauncherViewModel by viewModels()
+
+    override fun onResume() {
+        super.onResume()
+        // Auto-detect freshly installed Minecraft Bedrock when returning from Android installer
+        viewModel.refreshInstalledBedrockState()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,6 +104,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsState()
+
+            val apkPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri: Uri? ->
+                if (uri != null) viewModel.importAndInstallLocalBedrockApk(uri)
+            }
+
             val shaderPicker = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
             ) { uri: Uri? ->
@@ -103,29 +120,42 @@ class MainActivity : ComponentActivity() {
             LesonOSTheme {
                 LesonLauncherRoot(
                     state = state,
-                    onSelectTab = viewModel::selectTab,
+                    onSelectTabImmediate = viewModel::selectTabImmediate,
                     onOpenAuth = viewModel::openAuthModal,
                     onCloseAuth = viewModel::closeAuthModal,
                     onLoginLeson = viewModel::loginLeson,
                     onMicrosoftCode = viewModel::completeMicrosoftOAuth,
                     onSelectAccount = viewModel::selectAccount,
                     onRemoveAccount = viewModel::removeAccount,
-                    onSelectServer = { id ->
-                        viewModel.selectServer(id)
-                        viewModel.selectTab(LauncherTab.PLAY)
+                    onSelectServer = viewModel::selectServer,
+                    onRefreshDistro = {
+                        viewModel.refreshDistribution(showFeedback = true)
+                        viewModel.refreshBedrockEnvironment()
                     },
-                    onRefreshDistro = { viewModel.refreshDistribution(showFeedback = true) },
+                    onRefreshBedrock = { viewModel.refreshBedrockEnvironment(showFeedback = true) },
                     onRefreshNews = { viewModel.refreshNews(showFeedback = true) },
                     onRefreshProfile = {
                         state.selectedAccount?.let { viewModel.refreshProfileExtras(it) }
                         viewModel.showToast("Профиль обновлён")
                     },
-                    onPlayJava = viewModel::launchJavaGame,
-                    onPlayBedrock = viewModel::launchBedrockFallback,
+                    onPlayOrInstallBedrock = viewModel::launchOrInstallBedrock,
+                    onDownloadSelectedBedrock = viewModel::downloadAndInstallSelectedBedrock,
+                    onImportLocalApk = {
+                        apkPicker.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
+                    },
+                    onInstallCachedApk = viewModel::installApkWithPermissionCheck,
+                    onClearBedrockCache = viewModel::clearBedrockApkCache,
+                    onOpenInstallPermission = { viewModel.bedrockManager.openInstallPermissionSettings() },
+                    onAddServerToBedrock = viewModel::addServerToBedrock,
+                    onSelectBedrockVersion = viewModel::selectBedrockVersion,
+                    onToggleAutoConnect = viewModel::setAutoConnectOnLaunch,
                     onUpdateSettings = viewModel::updateSettings,
+                    onUnlockDevKey = viewModel::unlockDevJavaWithKey,
+                    onLockDevMode = viewModel::lockDevJavaMode,
+                    onLaunchDevJava = viewModel::launchExperimentalJavaGame,
                     onImportShaderPack = { shaderPicker.launch(arrayOf("application/zip", "*/*")) },
                     onDeleteShaderPack = viewModel::deleteShaderPack,
-                    onClearCache = viewModel::clearCache,
+                    onClearJavaCache = viewModel::clearJavaCache,
                     onCheckUpdates = viewModel::checkUpdates,
                     onOpenUrl = ::openExternalUrl,
                     onCopyText = { text ->
@@ -170,7 +200,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LesonLauncherRoot(
     state: LauncherUiState,
-    onSelectTab: (LauncherTab) -> Unit,
+    onSelectTabImmediate: (LauncherTab) -> Unit,
     onOpenAuth: () -> Unit,
     onCloseAuth: () -> Unit,
     onLoginLeson: (String, String, String) -> Unit,
@@ -179,14 +209,25 @@ private fun LesonLauncherRoot(
     onRemoveAccount: (String) -> Unit,
     onSelectServer: (String) -> Unit,
     onRefreshDistro: () -> Unit,
+    onRefreshBedrock: () -> Unit,
     onRefreshNews: () -> Unit,
     onRefreshProfile: () -> Unit,
-    onPlayJava: () -> Unit,
-    onPlayBedrock: () -> Unit,
-    onUpdateSettings: ((com.lesonos.launcher.data.model.LauncherSettings) -> com.lesonos.launcher.data.model.LauncherSettings) -> Unit,
+    onPlayOrInstallBedrock: () -> Unit,
+    onDownloadSelectedBedrock: () -> Unit,
+    onImportLocalApk: () -> Unit,
+    onInstallCachedApk: (File) -> Unit,
+    onClearBedrockCache: () -> Unit,
+    onOpenInstallPermission: () -> Unit,
+    onAddServerToBedrock: (DistroServer) -> Unit,
+    onSelectBedrockVersion: (String) -> Unit,
+    onToggleAutoConnect: (Boolean) -> Unit,
+    onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onUnlockDevKey: (String) -> Boolean,
+    onLockDevMode: () -> Unit,
+    onLaunchDevJava: () -> Unit,
     onImportShaderPack: () -> Unit,
-    onDeleteShaderPack: (java.io.File) -> Unit,
-    onClearCache: () -> Unit,
+    onDeleteShaderPack: (File) -> Unit,
+    onClearJavaCache: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onCopyText: (String) -> Unit,
@@ -196,6 +237,28 @@ private fun LesonLauncherRoot(
     val config = LocalConfiguration.current
     val useRail = config.screenWidthDp >= 720
 
+    // Site-style Voxel-Dither Bitmap Wave Transition state
+    var voxelTransition by remember { mutableStateOf<VoxelTransitionRequest?>(null) }
+
+    fun navigateToTab(target: LauncherTab) {
+        if (target == state.activeTab) return
+        if (!state.settings.voxelTransitionsEnabled) {
+            onSelectTabImmediate(target)
+            return
+        }
+        if (voxelTransition != null) return // click lock while wave is playing
+        val dir = if (target.ordinal >= state.activeTab.ordinal) {
+            VoxelWaveDirection.RIGHT
+        } else {
+            VoxelWaveDirection.LEFT
+        }
+        voxelTransition = VoxelTransitionRequest(
+            id = System.nanoTime(),
+            direction = dir,
+            onMidpoint = { onSelectTabImmediate(target) }
+        )
+    }
+
     AmbientNeonBackground {
         Column(
             modifier = Modifier
@@ -203,72 +266,75 @@ private fun LesonLauncherRoot(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Top Neon Glass Header
             TopBrandHeader(
                 state = state,
                 onOpenAuth = onOpenAuth
             )
 
-            // Main Adaptive Body (NavigationRail on tablet/Waydroid landscape, BottomBar on phone)
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (useRail) {
                     SideNavRail(
                         activeTab = state.activeTab,
-                        onSelectTab = onSelectTab
+                        onSelectTab = ::navigateToTab
                     )
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    AnimatedContent(
-                        targetState = state.activeTab,
-                        transitionSpec = {
-                            (fadeIn(tween(280, easing = FastOutSlowInEasing)) +
-                                slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 16 })
-                                .togetherWith(fadeOut(tween(180)))
-                        },
-                        label = "tabTransition"
-                    ) { tab ->
-                        when (tab) {
-                            LauncherTab.PLAY -> PlayScreen(
-                                state = state,
-                                onPlayJava = onPlayJava,
-                                onPlayBedrock = onPlayBedrock,
-                                onOpenServers = { onSelectTab(LauncherTab.SERVERS) },
-                                onOpenAllNews = { onSelectTab(LauncherTab.NEWS) },
-                                onOpenSettings = { onSelectTab(LauncherTab.SETTINGS) },
-                                onOpenUrl = onOpenUrl
-                            )
-                            LauncherTab.SERVERS -> ServersScreen(
-                                state = state,
-                                onSelectServer = onSelectServer,
-                                onRefreshDistro = onRefreshDistro,
-                                onLaunchBedrock = onPlayBedrock,
-                                onCopyAddress = onCopyText
-                            )
-                            LauncherTab.PROFILE -> ProfileScreen(
-                                state = state,
-                                onOpenAuth = onOpenAuth,
-                                onRefreshProfile = onRefreshProfile,
-                                onOpenUrl = onOpenUrl,
-                                onImportShader = onImportShaderPack
-                            )
-                            LauncherTab.NEWS -> NewsScreen(
-                                state = state,
-                                onRefreshNews = onRefreshNews,
-                                onOpenUrl = onOpenUrl
-                            )
-                            LauncherTab.SETTINGS -> SettingsScreen(
-                                state = state,
-                                onUpdateSettings = onUpdateSettings,
-                                onImportShaderPack = onImportShaderPack,
-                                onDeleteShaderPack = onDeleteShaderPack,
-                                onClearCache = onClearCache,
-                                onCheckUpdates = onCheckUpdates,
-                                onOpenUrl = onOpenUrl,
-                                onTestTouchHud = onTestTouchHud
-                            )
-                            LauncherTab.CONSOLE -> ConsoleScreen(onCopyLogs = onCopyText)
-                        }
+                    when (state.activeTab) {
+                        LauncherTab.PLAY -> PlayScreen(
+                            state = state,
+                            onPlayOrInstallBedrock = onPlayOrInstallBedrock,
+                            onDownloadSelectedBedrock = onDownloadSelectedBedrock,
+                            onImportLocalApk = onImportLocalApk,
+                            onAddServerToBedrock = { onAddServerToBedrock(state.activeServer) },
+                            onSelectBedrockVersion = onSelectBedrockVersion,
+                            onToggleAutoConnect = onToggleAutoConnect,
+                            onRefreshBedrock = onRefreshBedrock,
+                            onOpenServers = { navigateToTab(LauncherTab.SERVERS) },
+                            onOpenAllNews = { navigateToTab(LauncherTab.NEWS) },
+                            onOpenUrl = onOpenUrl
+                        )
+                        LauncherTab.SERVERS -> ServersScreen(
+                            state = state,
+                            onSelectServer = { id ->
+                                onSelectServer(id)
+                                navigateToTab(LauncherTab.PLAY)
+                            },
+                            onAddServerToBedrock = onAddServerToBedrock,
+                            onRefreshDistro = onRefreshDistro,
+                            onCopyAddress = onCopyText
+                        )
+                        LauncherTab.PROFILE -> ProfileScreen(
+                            state = state,
+                            onOpenAuth = onOpenAuth,
+                            onRefreshProfile = onRefreshProfile,
+                            onOpenUrl = onOpenUrl
+                        )
+                        LauncherTab.NEWS -> NewsScreen(
+                            state = state,
+                            onRefreshNews = onRefreshNews,
+                            onOpenUrl = onOpenUrl
+                        )
+                        LauncherTab.SETTINGS -> SettingsScreen(
+                            state = state,
+                            onUpdateSettings = onUpdateSettings,
+                            onSelectBedrockVersion = onSelectBedrockVersion,
+                            onDownloadSelectedBedrock = onDownloadSelectedBedrock,
+                            onImportLocalApk = onImportLocalApk,
+                            onInstallCachedApk = onInstallCachedApk,
+                            onClearBedrockCache = onClearBedrockCache,
+                            onOpenInstallPermission = onOpenInstallPermission,
+                            onCheckUpdates = onCheckUpdates,
+                            onUnlockDevKey = onUnlockDevKey,
+                            onLockDevMode = onLockDevMode,
+                            onLaunchDevJava = onLaunchDevJava,
+                            onImportShaderPack = onImportShaderPack,
+                            onDeleteShaderPack = onDeleteShaderPack,
+                            onClearJavaCache = onClearJavaCache,
+                            onTestTouchHud = onTestTouchHud,
+                            onOpenUrl = onOpenUrl
+                        )
+                        LauncherTab.CONSOLE -> ConsoleScreen(onCopyLogs = onCopyText)
                     }
                 }
             }
@@ -276,10 +342,16 @@ private fun LesonLauncherRoot(
             if (!useRail) {
                 BottomGlassNavBar(
                     activeTab = state.activeTab,
-                    onSelectTab = onSelectTab
+                    onSelectTab = ::navigateToTab
                 )
             }
         }
+
+        // Fullscreen Voxel-Dither Bitmap Transition Overlay (identical to leson-os.online)
+        McVoxelTransitionOverlay(
+            request = voxelTransition,
+            onFinished = { voxelTransition = null }
+        )
 
         // Toast Notification Overlay
         AnimatedVisibility(
@@ -329,6 +401,9 @@ private fun TopBrandHeader(
 ) {
     val palette = LocalLesonPalette.current
     val acc = state.selectedAccount
+    val isOnline = state.geyserStatus.online || state.serverStatus.online
+    val curPlayers = if (state.geyserStatus.online) state.geyserStatus.playersOnline else state.serverStatus.players
+    val maxPlayers = if (state.geyserStatus.online) state.geyserStatus.playersMax else state.serverStatus.max
 
     Row(
         modifier = Modifier
@@ -366,7 +441,6 @@ private fun TopBrandHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Online status pill
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
@@ -376,16 +450,15 @@ private fun TopBrandHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                StatusDot(online = state.serverStatus.online)
+                StatusDot(online = isOnline)
                 Text(
-                    text = if (state.serverStatus.online) "${state.serverStatus.players}/${state.serverStatus.max}" else "OFF",
+                    text = if (isOnline) "$curPlayers/$maxPlayers" else "OFF",
                     color = palette.textDim,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
 
-            // Account pill button
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
@@ -448,9 +521,7 @@ private fun BottomGlassNavBar(
                 modifier = Modifier
                     .weight(1f)
                     .clip(shape)
-                    .background(
-                        if (selected) palette.primary.copy(alpha = 0.16f) else Color.Transparent
-                    )
+                    .background(if (selected) palette.primary.copy(alpha = 0.16f) else Color.Transparent)
                     .border(
                         width = if (selected) 1.dp else 0.dp,
                         color = if (selected) palette.borderPrimary else Color.Transparent,
@@ -533,7 +604,7 @@ private fun SideNavRail(
         }
         Spacer(Modifier.weight(1f))
         Text(
-            text = "MC 26.3 Fabric\nleson-os.online",
+            text = "Bedrock + GeyserMC\nleson-os.online:19132",
             color = palette.textMute,
             fontSize = 11.sp,
             lineHeight = 15.sp,

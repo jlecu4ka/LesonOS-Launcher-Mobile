@@ -8,8 +8,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val versionNameProp = (project.findProperty("APP_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.0"
-val versionCodeProp = (project.findProperty("APP_VERSION_CODE") as? String)?.toIntOrNull() ?: 10000
+val versionNameProp = (project.findProperty("APP_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.1"
+val versionCodeProp = (project.findProperty("APP_VERSION_CODE") as? String)?.toIntOrNull() ?: 10001
 
 val keystoreProps = Properties()
 val keystorePropsFile = rootProject.file("keystore.properties")

@@ -121,11 +121,13 @@ jobs:
           name: LesonOS Launcher Mobile v${{ steps.meta.outputs.version_name }}
           generate_release_notes: true
           body: |
-            ### LesonOS Launcher Mobile v${{ steps.meta.outputs.version_name }} (Android)
-            - Единый неоновый дизайн и сезонные темы с `https://leson-os.online` (Лето = стоковая рыжая тема)
-            - Вход через `leson-os.online/launcher_auth.php` (2FA Email/TOTP, Offline UUID v3) и Microsoft OAuth
-            - Профиль игрока с 2D/3D превью скина, рангом, LeCoin и активностью
-            - Только 2 официальных сервера MC **26.3 Fabric** (`leson-os.online` RU и `eu.leson-os.online` Global) + Fabulously Optimized + Simple Voice Chat + `servers.dat` (`acceptTextures=1`) + Bedrock fallback (`:19132`)
+            ### LesonOS Launcher Mobile v${{ steps.meta.outputs.version_name }} (Android Bedrock)
+            - Мобильный лаунчер для **Minecraft Bedrock Edition + GeyserMC (`:19132`)** под телефоны и планшеты ARM64
+            - Живой показ актуальной версии Bedrock с Geyser (`leson-os.online:19132`), выбор версии, скачивание/установка APK и доведение до запуска
+            - Опциональная галочка «Автоподключение к серверу» на Главной (выключена по умолчанию)
+            - Фирменные **Voxel-Dither битмап-переходы** при навигации как на `https://leson-os.online` + сезонные темы по датам сайта (Лето = стоковая рыжая)
+            - Вход через `leson-os.online/launcher_auth.php` (2FA Email/TOTP) и Microsoft OAuth, 2D/3D просмотрщик скина, новости RSS, 2 сервера (`leson-os.online` RU и `eu.leson-os.online` Global)
+            - Экспериментальный Java-режим скрыт за ключом разработчика в Настройках
 
             **Файлы:**
             - `LesonOS-Launcher-v${{ steps.meta.outputs.version_name }}-arm64-v8a.apk` — для современных Android телефонов/планшетов (ARM64)

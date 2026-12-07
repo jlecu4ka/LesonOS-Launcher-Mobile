@@ -11,13 +11,17 @@ import com.lesonos.launcher.data.model.Account
 import com.lesonos.launcher.data.model.ActivityStats
 import com.lesonos.launcher.data.model.AppUpdateInfo
 import com.lesonos.launcher.data.model.AuthResult
+import com.lesonos.launcher.data.model.BedrockVersionEntry
 import com.lesonos.launcher.data.model.DistroServer
+import com.lesonos.launcher.data.model.GeyserBedrockStatus
+import com.lesonos.launcher.data.model.InstalledBedrockInfo
 import com.lesonos.launcher.data.model.LauncherSettings
 import com.lesonos.launcher.data.model.NewsItem
 import com.lesonos.launcher.data.model.ServerStatus
 import com.lesonos.launcher.data.model.SyncProgress
 import com.lesonos.launcher.data.store.LauncherLogger
 import com.lesonos.launcher.data.store.LauncherStorage
+import com.lesonos.launcher.engine.BedrockManager
 import com.lesonos.launcher.engine.DetectedCoreEngine
 import com.lesonos.launcher.engine.GameSyncEngine
 import com.lesonos.launcher.engine.RuntimeCoreBridge
@@ -45,6 +49,10 @@ data class LauncherUiState(
     val servers: List<DistroServer> = LesonApiClient.fallbackServers(),
     val distroVersion: String = "1.0.5",
     val serverStatus: ServerStatus = ServerStatus(),
+    val geyserStatus: GeyserBedrockStatus = GeyserBedrockStatus(),
+    val installedBedrock: InstalledBedrockInfo = InstalledBedrockInfo(),
+    val bedrockVersions: List<BedrockVersionEntry> = emptyList(),
+    val cachedBedrockApks: List<File> = emptyList(),
     val news: List<NewsItem> = emptyList(),
     val activityStats: ActivityStats = ActivityStats(),
     val skinBitmap: Bitmap? = null,
@@ -53,7 +61,6 @@ data class LauncherUiState(
     val syncProgress: SyncProgress = SyncProgress(),
     val shaderPacks: List<File> = emptyList(),
     val detectedCores: List<DetectedCoreEngine> = emptyList(),
-    val bedrockInstalled: Boolean = false,
     val embeddedJreReady: Boolean = false,
     val deviceAbi: String = "arm64-v8a",
     val authModalOpen: Boolean = false,
@@ -69,6 +76,31 @@ data class LauncherUiState(
         get() = servers.firstOrNull { it.id == settings.selectedServerId }
             ?: servers.firstOrNull { it.mainServer }
             ?: servers.first()
+
+    val selectedBedrockEntry: BedrockVersionEntry?
+        get() {
+            val wanted = settings.selectedBedrockVersion
+            if (wanted == "auto" || wanted.isBlank()) {
+                return bedrockVersions.firstOrNull { it.recommended } ?: bedrockVersions.firstOrNull()
+            }
+            return bedrockVersions.firstOrNull { it.version == wanted }
+                ?: bedrockVersions.firstOrNull { it.recommended }
+                ?: bedrockVersions.firstOrNull()
+        }
+
+    val isBedrockCompatible: Boolean
+        get() {
+            if (!installedBedrock.installed) return false
+            val inst = installedBedrock.versionName
+            val live = geyserStatus.version
+            val proto = geyserStatus.protocolName
+            if (inst.isBlank()) return true
+            if (live.isNotBlank() && (inst.startsWith(live) || inst.contains(live))) return true
+            if (proto.isNotBlank() && (inst.startsWith(proto) || inst.contains(proto))) return true
+            val instMaj = inst.removePrefix("1.").substringBefore('.')
+            val liveMaj = live.removePrefix("1.").substringBefore('.')
+            return instMaj.isNotBlank() && instMaj == liveMaj
+        }
 }
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -76,6 +108,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val storage = LauncherStorage(application)
     private val api = LesonApiClient()
     private val msAuth = MicrosoftAuthClient(api.httpClient)
+    val bedrockManager = BedrockManager(application, api.httpClient)
     private val syncEngine = GameSyncEngine(application, api.httpClient)
     val coreBridge = RuntimeCoreBridge(application)
 
@@ -99,8 +132,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 selectedAccount = selected,
                 settings = settings,
                 totalDeviceRamMb = storage.totalDeviceRamMb,
+                installedBedrock = bedrockManager.getInstalledBedrock(),
+                cachedBedrockApks = bedrockManager.listCachedApks(),
                 detectedCores = coreBridge.detectCores(),
-                bedrockInstalled = coreBridge.isBedrockInstalled(),
                 embeddedJreReady = coreBridge.hasEmbeddedJre25(),
                 deviceAbi = coreBridge.devicePrimaryAbi(),
                 shaderPacks = syncEngine.listShaderPacks(settings.selectedServerId)
@@ -108,11 +142,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
 
         refreshDistribution()
+        refreshBedrockEnvironment()
         refreshNews()
         refreshServerStatus()
         selected?.let { refreshProfileExtras(it) }
 
-        // Periodic status polling every 30s
         viewModelScope.launch {
             while (true) {
                 delay(30_000L)
@@ -121,24 +155,45 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun selectTab(tab: LauncherTab) {
+    fun selectTabImmediate(tab: LauncherTab) {
         _uiState.update { it.copy(activeTab = tab) }
         if (tab == LauncherTab.PROFILE) {
             _uiState.value.selectedAccount?.let { refreshProfileExtras(it) }
-        } else if (tab == LauncherTab.SETTINGS) {
-            refreshEnvironmentState()
+        } else if (tab == LauncherTab.PLAY || tab == LauncherTab.SETTINGS) {
+            refreshInstalledBedrockState()
         }
     }
 
-    fun refreshEnvironmentState() {
+    fun refreshInstalledBedrockState() {
         val srvId = _uiState.value.activeServer.id
         _uiState.update {
             it.copy(
+                installedBedrock = bedrockManager.getInstalledBedrock(),
+                cachedBedrockApks = bedrockManager.listCachedApks(),
                 detectedCores = coreBridge.detectCores(),
-                bedrockInstalled = coreBridge.isBedrockInstalled(),
                 embeddedJreReady = coreBridge.hasEmbeddedJre25(),
                 shaderPacks = syncEngine.listShaderPacks(srvId)
             )
+        }
+    }
+
+    fun refreshBedrockEnvironment(showFeedback: Boolean = false) {
+        viewModelScope.launch {
+            val srv = _uiState.value.activeServer
+            val geyser = bedrockManager.queryLiveGeyser(srv.address, srv.bedrockPort)
+            val catalog = bedrockManager.fetchBedrockCatalog(_uiState.value.settings.bedrockCatalogUrl, geyser)
+            val installed = bedrockManager.getInstalledBedrock()
+            _uiState.update {
+                it.copy(
+                    geyserStatus = geyser,
+                    bedrockVersions = catalog,
+                    installedBedrock = installed,
+                    cachedBedrockApks = bedrockManager.listCachedApks()
+                )
+            }
+            if (showFeedback) {
+                showToast("Актуальная версия Geyser: Bedrock ${geyser.version}")
+            }
         }
     }
 
@@ -250,21 +305,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun selectServer(serverId: String) {
         val updated = _uiState.value.settings.copy(selectedServerId = serverId)
         storage.saveSettings(updated)
-        _uiState.update {
-            it.copy(
-                settings = updated,
-                shaderPacks = syncEngine.listShaderPacks(serverId)
-            )
-        }
+        _uiState.update { it.copy(settings = updated) }
         val srv = _uiState.value.activeServer
-        LauncherLogger.info("Server", "Выбран маршрут: ${srv.name} (${srv.address})")
+        LauncherLogger.info("Server", "Выбран Bedrock-маршрут: ${srv.name} (${srv.address}:${srv.bedrockPort})")
         showToast("Выбран сервер: ${srv.name}")
+        refreshBedrockEnvironment()
+    }
+
+    fun selectBedrockVersion(version: String) {
+        val updated = _uiState.value.settings.copy(selectedBedrockVersion = version)
+        storage.saveSettings(updated)
+        _uiState.update { it.copy(settings = updated) }
+        LauncherLogger.info("Bedrock", "Выбрана целевая версия Bedrock: $version")
+        showToast("Выбрана версия Bedrock $version")
+    }
+
+    fun setAutoConnectOnLaunch(enabled: Boolean) {
+        updateSettings { it.copy(autoConnectOnLaunch = enabled) }
     }
 
     fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {
         val next = transform(_uiState.value.settings)
         storage.saveSettings(next)
         _uiState.update { it.copy(settings = next) }
+    }
+
+    fun unlockDevJavaWithKey(keyInput: String): Boolean {
+        val ok = BedrockManager.verifyDevKey(keyInput)
+        if (ok) {
+            updateSettings { it.copy(devJavaUnlocked = true) }
+            LauncherLogger.success("DevMode", "Доступ разработчика разблокирован (экспериментальный Java-режим активен).")
+            showToast("Режим разработчика активирован")
+        } else {
+            LauncherLogger.warn("DevMode", "Неверный ключ доступа разработчика.")
+            showToast("Неверный ключ разработчика")
+        }
+        return ok
+    }
+
+    fun lockDevJavaMode() {
+        updateSettings { it.copy(devJavaUnlocked = false) }
+        LauncherLogger.info("DevMode", "Режим разработчика скрыт.")
+        showToast("Экспериментальный Java-режим скрыт")
     }
 
     fun refreshDistribution(showFeedback: Boolean = false) {
@@ -276,7 +358,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     distroVersion = distro.version
                 )
             }
-            if (showFeedback) showToast("Список серверов обновлён (v${distro.version})")
+            if (showFeedback) showToast("Список серверов обновлён")
         }
     }
 
@@ -306,46 +388,121 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun importShaderPack(uri: Uri) {
-        viewModelScope.launch {
-            val srvId = _uiState.value.activeServer.id
-            val file = syncEngine.importShaderPack(srvId, uri)
-            if (file != null) {
-                val updated = _uiState.value.settings.copy(
-                    irisShadersEnabled = true,
-                    selectedShaderPack = file.name
+    // === PRIMARY BEDROCK LAUNCH / DOWNLOAD / INSTALL FLOW ===
+    fun launchOrInstallBedrock() {
+        val state = _uiState.value
+        val installed = bedrockManager.getInstalledBedrock()
+        _uiState.update { it.copy(installedBedrock = installed) }
+
+        if (installed.installed) {
+            val srv = state.activeServer
+            val ok = bedrockManager.launchBedrock(
+                serverHost = srv.address,
+                serverPort = srv.bedrockPort,
+                autoConnect = state.settings.autoConnectOnLaunch
+            )
+            if (ok) {
+                showToast(
+                    if (state.settings.autoConnectOnLaunch)
+                        "Запуск Bedrock → ${srv.address}:${srv.bedrockPort}"
+                    else
+                        "Запуск Minecraft Bedrock (${installed.versionName.ifBlank { "установлен" }})"
                 )
-                storage.saveSettings(updated)
-                _uiState.update {
-                    it.copy(
-                        settings = updated,
-                        shaderPacks = syncEngine.listShaderPacks(srvId)
-                    )
-                }
-                showToast("Шейдерпак добавлен: ${file.name}")
             } else {
-                showToast("Не удалось импортировать файл шейдера")
+                showToast("Не удалось открыть Minecraft Bedrock")
+            }
+            return
+        }
+
+        // Not installed -> download selected version APK (or install cached APK) and lead user to install + launch
+        downloadAndInstallSelectedBedrock()
+    }
+
+    fun downloadAndInstallSelectedBedrock() {
+        val state = _uiState.value
+        if (state.syncProgress.active) return
+
+        val entry = state.selectedBedrockEntry
+        val targetVersion = entry?.version ?: state.geyserStatus.version.ifBlank { "26.52" }
+
+        // 1. Check if APK for this version is already downloaded locally
+        val cached = bedrockManager.getCachedApkForVersion(targetVersion)
+        if (cached != null) {
+            installApkWithPermissionCheck(cached)
+            return
+        }
+
+        // 2. Determine download URL (custom URL overrides catalog URL)
+        val url = state.settings.customBedrockApkUrl.trim().ifBlank { entry?.downloadUrl.orEmpty() }
+        if (url.isBlank()) {
+            showToast("Укажите ссылку на APK в Настройках или импортируйте локальный .apk")
+            return
+        }
+
+        viewModelScope.launch {
+            try {
+                val apkFile = bedrockManager.downloadBedrockApk(
+                    version = targetVersion,
+                    downloadUrl = url,
+                    onProgress = { progress ->
+                        _uiState.update { it.copy(syncProgress = progress) }
+                    }
+                )
+                _uiState.update { it.copy(cachedBedrockApks = bedrockManager.listCachedApks()) }
+                installApkWithPermissionCheck(apkFile)
+            } catch (e: Exception) {
+                LauncherLogger.error("Bedrock", e.message ?: "Ошибка скачивания APK")
+                _uiState.update { it.copy(syncProgress = SyncProgress(false)) }
+                showToast(e.message ?: "Ошибка загрузки APK Bedrock")
             }
         }
     }
 
-    fun deleteShaderPack(file: File) {
-        val srvId = _uiState.value.activeServer.id
-        syncEngine.deleteShaderPack(file)
-        val cur = _uiState.value.settings
-        val next = if (cur.selectedShaderPack == file.name) cur.copy(selectedShaderPack = "") else cur
-        storage.saveSettings(next)
-        _uiState.update {
-            it.copy(settings = next, shaderPacks = syncEngine.listShaderPacks(srvId))
+    fun importAndInstallLocalBedrockApk(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(syncProgress = SyncProgress(true, "import", "Копирование локального APK...", 50)) }
+            val file = bedrockManager.importLocalApk(uri)
+            _uiState.update {
+                it.copy(
+                    syncProgress = SyncProgress(false),
+                    cachedBedrockApks = bedrockManager.listCachedApks()
+                )
+            }
+            if (file != null) {
+                installApkWithPermissionCheck(file)
+            } else {
+                showToast("Не удалось прочитать выбранный .apk файл")
+            }
         }
-        showToast("Шейдерпак удалён")
     }
 
-    fun clearCache() {
-        viewModelScope.launch {
-            syncEngine.clearCache()
-            showToast("Кэш версий и библиотек очищен")
+    fun installApkWithPermissionCheck(apkFile: File) {
+        if (!bedrockManager.canRequestPackageInstalls()) {
+            showToast("Разрешите установку APK для LesonOS Launcher в открывшемся окне")
+            bedrockManager.openInstallPermissionSettings()
+            return
         }
+        val ok = bedrockManager.promptInstallApk(apkFile)
+        if (ok) {
+            showToast("Подтвердите установку Bedrock — после этого нажмите «Играть»!")
+        } else {
+            showToast("Не удалось запустить установщик Android")
+        }
+    }
+
+    fun addServerToBedrock(server: DistroServer = _uiState.value.activeServer) {
+        val ok = bedrockManager.addServerToBedrock(server.name, server.address, server.bedrockPort)
+        if (ok) {
+            showToast("Сервер ${server.address}:${server.bedrockPort} добавлен в Bedrock")
+        } else {
+            showToast("Сначала установите Minecraft Bedrock Edition")
+        }
+    }
+
+    fun clearBedrockApkCache() {
+        val removed = bedrockManager.clearCachedApks()
+        _uiState.update { it.copy(cachedBedrockApks = bedrockManager.listCachedApks()) }
+        showToast("Удалено скачанных APK: $removed")
     }
 
     fun checkUpdates() {
@@ -363,19 +520,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun launchBedrockFallback() {
-        val ok = coreBridge.launchBedrockFallback()
-        if (!ok) {
-            showToast("Minecraft Bedrock не найден. Адрес: leson-os.online:19132")
+    // === HIDDEN DEVELOPER-ONLY JAVA EXPERIMENTS ===
+    fun importShaderPack(uri: Uri) {
+        viewModelScope.launch {
+            val srvId = _uiState.value.activeServer.id
+            val file = syncEngine.importShaderPack(srvId, uri)
+            if (file != null) {
+                val updated = _uiState.value.settings.copy(
+                    irisShadersEnabled = true,
+                    selectedShaderPack = file.name
+                )
+                storage.saveSettings(updated)
+                _uiState.update {
+                    it.copy(settings = updated, shaderPacks = syncEngine.listShaderPacks(srvId))
+                }
+                showToast("Шейдерпак добавлен: ${file.name}")
+            }
         }
     }
 
-    fun launchJavaGame() {
+    fun deleteShaderPack(file: File) {
+        val srvId = _uiState.value.activeServer.id
+        syncEngine.deleteShaderPack(file)
+        val cur = _uiState.value.settings
+        val next = if (cur.selectedShaderPack == file.name) cur.copy(selectedShaderPack = "") else cur
+        storage.saveSettings(next)
+        _uiState.update { it.copy(settings = next, shaderPacks = syncEngine.listShaderPacks(srvId)) }
+    }
+
+    fun clearJavaCache() {
+        viewModelScope.launch {
+            syncEngine.clearCache()
+            showToast("Кэш Java-экспериментов очищен")
+        }
+    }
+
+    fun launchExperimentalJavaGame() {
         val state = _uiState.value
+        if (!state.settings.devJavaUnlocked) return
         val account = state.selectedAccount
         if (account == null) {
             openAuthModal()
-            showToast("Сначала войдите в аккаунт LesonOS или Microsoft")
+            showToast("Войдите в аккаунт для запуска Java-эксперимента")
             return
         }
         if (state.syncProgress.active) return
@@ -387,25 +573,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     server = server,
                     account = account,
                     settings = state.settings,
-                    onProgress = { progress ->
-                        _uiState.update { it.copy(syncProgress = progress) }
-                    }
+                    onProgress = { progress -> _uiState.update { it.copy(syncProgress = progress) } }
                 )
-                val outcome = coreBridge.launchJavaSession(
+                coreBridge.launchJavaSession(
                     server = server,
                     account = account,
                     settings = state.settings,
                     instanceDir = res.instanceDir
                 )
-                when (outcome) {
-                    is RuntimeCoreBridge.LaunchOutcome.LaunchedExternalCore ->
-                        showToast("Запуск через ${outcome.coreName} (${res.modsCount} модов MC 26.3)")
-                    RuntimeCoreBridge.LaunchOutcome.LaunchedEmbeddedSurface ->
-                        showToast("Профиль MC 26.3 синхронизирован (${res.modsCount} модов)")
-                }
             } catch (e: Exception) {
-                LauncherLogger.error("Launch", "Ошибка подготовки запуска: ${e.message}")
-                _uiState.update { it.copy(syncProgress = SyncProgress(false, "error", "", 0)) }
+                LauncherLogger.error("DevJava", "Ошибка Java-эксперимента: ${e.message}")
+                _uiState.update { it.copy(syncProgress = SyncProgress(false)) }
                 showToast("Ошибка: ${e.localizedMessage ?: e.message}")
             }
         }

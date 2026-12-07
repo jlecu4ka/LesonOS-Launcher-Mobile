@@ -20,7 +20,7 @@ object LauncherLogger {
                 timestamp = now(),
                 level = LogLevel.INFO,
                 tag = "LesonOS",
-                message = "LesonOS Launcher Mobile готов к работе (MC 26.3 Fabric)."
+                message = "LesonOS Launcher Mobile готов к работе (Bedrock Edition + GeyserMC)."
             )
         )
     )

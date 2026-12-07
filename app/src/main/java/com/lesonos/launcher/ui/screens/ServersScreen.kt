@@ -2,8 +2,6 @@ package com.lesonos.launcher.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +18,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lesonos.launcher.data.model.DistroServer
 import com.lesonos.launcher.ui.LauncherUiState
 import com.lesonos.launcher.ui.components.BadgePill
 import com.lesonos.launcher.ui.components.GlassCard
@@ -28,17 +27,17 @@ import com.lesonos.launcher.ui.components.NeonSecondaryButton
 import com.lesonos.launcher.ui.components.StatusDot
 import com.lesonos.launcher.ui.theme.LocalLesonPalette
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ServersScreen(
     state: LauncherUiState,
     onSelectServer: (String) -> Unit,
+    onAddServerToBedrock: (DistroServer) -> Unit,
     onRefreshDistro: () -> Unit,
-    onLaunchBedrock: () -> Unit,
     onCopyAddress: (String) -> Unit
 ) {
     val palette = LocalLesonPalette.current
     val activeId = state.activeServer.id
+    val geyser = state.geyserStatus
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -59,7 +58,7 @@ fun ServersScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Только MC 26.3 Fabric (distribution.json v${state.distroVersion})",
+                        text = "Bedrock GeyserMC • Актуальная версия: ${geyser.version} (порт 19132)",
                         color = palette.textDim,
                         fontSize = 12.sp
                     )
@@ -68,10 +67,12 @@ fun ServersScreen(
             }
         }
 
-        // Strictly ONLY the 2 official domains: leson-os.online (RU) & eu.leson-os.online (EU/Global)
+        // Strictly ONLY the 2 official LesonOS domains (RU & EU/Global) over Geyser :19132
         items(state.servers, key = { it.id }) { srv ->
             val selected = srv.id == activeId
-            val mods = srv.modules.filter { it.type.equals("FabricMod", ignoreCase = true) }
+            val cleanDesc = srv.description
+                .replace("(MC 26.3 + Fabric)", "(Bedrock / GeyserMC :19132)")
+                .ifBlank { "Единая сеть LesonOS-MC: Vanilla+, Анархия, Хаб, GunGame и Мини-игры через GeyserMC." }
 
             GlassCard(
                 highlighted = selected,
@@ -87,7 +88,7 @@ fun ServersScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        StatusDot(online = state.serverStatus.online)
+                        StatusDot(online = geyser.online || state.serverStatus.online)
                         Text(
                             text = srv.name,
                             color = palette.text,
@@ -96,7 +97,7 @@ fun ServersScreen(
                         )
                     }
                     BadgePill(
-                        text = "MC ${srv.minecraftVersion}",
+                        text = "BEDROCK ${geyser.version}",
                         color = if (selected) palette.primary else palette.accent
                     )
                 }
@@ -104,7 +105,7 @@ fun ServersScreen(
                 Spacer(Modifier.height(8.dp))
 
                 Text(
-                    text = srv.description,
+                    text = cleanDesc,
                     color = palette.textDim,
                     fontSize = 13.sp,
                     lineHeight = 18.sp
@@ -118,7 +119,7 @@ fun ServersScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "🌐 ${srv.address}  •  Java ${srv.javaOptions.suggestedMajor}+",
+                        text = "🌐 ${srv.address}  •  Порт: ${srv.bedrockPort}",
                         color = palette.accent,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
@@ -129,82 +130,44 @@ fun ServersScreen(
                     }
                 }
 
-                if (mods.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        mods.forEach { mod ->
-                            BadgePill(
-                                text = mod.name.ifBlank { mod.id.substringAfter(':').substringBefore(':') },
-                                color = palette.accent2
-                            )
-                        }
-                    }
-                }
-
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NeonSecondaryButton(
-                        text = if (selected) "✓ Активный маршрут" else "Выбрать этот сервер",
-                        onClick = { onSelectServer(srv.id) },
-                        accentBorder = selected,
+                    NeonPrimaryButton(
+                        text = "+ В BEDROCK",
+                        onClick = { onAddServerToBedrock(srv) },
                         modifier = Modifier.weight(1f)
                     )
                     NeonSecondaryButton(
-                        text = "Копировать IP",
-                        onClick = { onCopyAddress(srv.address) }
+                        text = if (selected) "✓ Выбран" else "Выбрать",
+                        onClick = { onSelectServer(srv.id) },
+                        accentBorder = selected
+                    )
+                    NeonSecondaryButton(
+                        text = "IP",
+                        onClick = { onCopyAddress("${srv.address}:${srv.bedrockPort}") }
                     )
                 }
             }
         }
 
-        // Bedrock fallback card (Geyser :19132)
+        // GeyserMC Connection Tip Card
         item {
             GlassCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Запасной вход: Bedrock Edition",
-                        color = palette.text,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    BadgePill(
-                        text = if (state.bedrockInstalled) "УСТАНОВЛЕН" else "GEYSER :19132",
-                        color = palette.success
-                    )
-                }
+                Text(
+                    text = "Как подключиться с телефона / планшета",
+                    color = palette.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Если на устройстве слабый GPU для Java Edition — заходи на тот же мир LesonOS-MC через GeyserMC напрямую в Minecraft Bedrock.",
+                    text = "1. Установите актуальную версию Minecraft Bedrock (${geyser.version}) на вкладке «Играть».\n" +
+                        "2. Нажмите «+ В BEDROCK» выше — сервер автоматически добавится в список «Серверы».\n" +
+                        "3. Или добавьте вручную: Адрес leson-os.online (или eu.leson-os.online), Порт 19132.",
                     color = palette.textDim,
                     fontSize = 12.sp,
-                    lineHeight = 17.sp
+                    lineHeight = 18.sp
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "Адрес: leson-os.online  •  Порт: 19132",
-                    color = palette.accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NeonPrimaryButton(
-                        text = "⚡ ОТКРЫТЬ В BEDROCK",
-                        onClick = onLaunchBedrock,
-                        modifier = Modifier.weight(1f)
-                    )
-                    NeonSecondaryButton(
-                        text = "IP",
-                        onClick = { onCopyAddress("leson-os.online:19132") }
-                    )
-                }
             }
         }
 
