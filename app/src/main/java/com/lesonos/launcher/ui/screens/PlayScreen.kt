@@ -1,0 +1,351 @@
+package com.lesonos.launcher.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lesonos.launcher.data.model.NewsItem
+import com.lesonos.launcher.data.model.RendererBackend
+import com.lesonos.launcher.ui.LauncherUiState
+import com.lesonos.launcher.ui.components.BadgePill
+import com.lesonos.launcher.ui.components.GlassCard
+import com.lesonos.launcher.ui.components.NeonPrimaryButton
+import com.lesonos.launcher.ui.components.NeonSecondaryButton
+import com.lesonos.launcher.ui.components.StatusDot
+import com.lesonos.launcher.ui.theme.LocalLesonPalette
+
+@Composable
+fun PlayScreen(
+    state: LauncherUiState,
+    onPlayJava: () -> Unit,
+    onPlayBedrock: () -> Unit,
+    onOpenServers: () -> Unit,
+    onOpenAllNews: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenUrl: (String) -> Unit
+) {
+    val palette = LocalLesonPalette.current
+    val server = state.activeServer
+    val renderer = RendererBackend.fromId(state.settings.rendererId)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Hero Card matching PC Launcher & leson-os.online
+        item {
+            GlassCard(
+                highlighted = true,
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(20.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.glass)
+                            .border(1.dp, palette.borderPrimary, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        StatusDot(online = state.serverStatus.online)
+                        Text(
+                            text = "ОФИЦИАЛЬНЫЙ МОБИЛЬНЫЙ ЛАУНЧЕР",
+                            color = palette.primary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.6.sp
+                        )
+                    }
+                    BadgePill(text = palette.season.label, color = palette.accent)
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                Text(
+                    text = server.name,
+                    style = TextStyle(
+                        brush = Brush.linearGradient(listOf(Color.White, palette.primary, palette.accent)),
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.5).sp
+                    )
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                Text(
+                    text = server.description.ifBlank {
+                        "MC 26.3 Fabric + Fabulously Optimized + Simple Voice Chat. Автопринятие ресурспаков LesonPack."
+                    },
+                    color = palette.textDim,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                // 4 Meta Chips (2x2 grid for mobile readability)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MetaChip("АДРЕС", server.address, Modifier.weight(1f))
+                    MetaChip("ВЕРСИЯ", "MC ${server.minecraftVersion} Fabric", Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MetaChip("ПАМЯТЬ", "${state.settings.ramMaxMb} МБ • Java ${server.javaOptions.suggestedMajor}+", Modifier.weight(1f))
+                    MetaChip("РЕНДЕР", renderer.id.uppercase(), Modifier.weight(1f))
+                }
+
+                // Download / Sync Progress Bar
+                AnimatedVisibility(visible = state.syncProgress.active) {
+                    Column(modifier = Modifier.padding(top = 16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = state.syncProgress.message,
+                                color = palette.textDim,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${state.syncProgress.percent}%",
+                                color = palette.primary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x1AFFFFFF))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(
+                                        (state.syncProgress.percent.coerceIn(0, 100) / 100f).coerceAtLeast(0.03f)
+                                    )
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        Brush.horizontalGradient(listOf(palette.primary, palette.accent))
+                                    )
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                // Primary Play Button
+                NeonPrimaryButton(
+                    text = if (state.syncProgress.active) "⏳ СИНХРОНИЗАЦИЯ MC 26.3..." else "▶ ИГРАТЬ (JAVA 26.3 FABRIC)",
+                    onClick = onPlayJava,
+                    enabled = !state.syncProgress.active,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                // Secondary quick actions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    NeonSecondaryButton(
+                        text = "◈ Сменить сервер",
+                        onClick = onOpenServers,
+                        modifier = Modifier.weight(1f)
+                    )
+                    NeonSecondaryButton(
+                        text = "⚡ Bedrock :19132",
+                        onClick = onPlayBedrock,
+                        accentBorder = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Quick Modpack & Core Status Banner
+        item {
+            GlassCard(
+                contentPadding = PaddingValues(14.dp),
+                onClick = onOpenSettings
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Сборка Fabulously Optimized + VoiceChat 26.3",
+                            color = palette.text,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        val installedCores = state.detectedCores.filter { it.installed }
+                        val coreText = if (installedCores.isNotEmpty()) {
+                            "Движок готов: ${installedCores.first().label}"
+                        } else {
+                            "Встроенный HUD-контейнер + автосинк 9 модов + servers.dat (acceptTextures=1)"
+                        }
+                        Text(
+                            text = coreText,
+                            color = palette.textDim,
+                            fontSize = 11.sp
+                        )
+                    }
+                    BadgePill(
+                        text = if (state.settings.irisShadersEnabled) "IRIS ON" else "SODIUM",
+                        color = palette.accent2
+                    )
+                }
+            }
+        }
+
+        // Latest News Strip Header
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Последние новости сайта",
+                    color = palette.text,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                NeonSecondaryButton(text = "Все новости →", onClick = onOpenAllNews)
+            }
+        }
+
+        if (state.news.isEmpty()) {
+            item {
+                GlassCard {
+                    Text(
+                        text = "Загрузка новостей с leson-os.online...",
+                        color = palette.textDim,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        } else {
+            items(state.news.take(3)) { item ->
+                NewsCardCompact(item = item, onClick = { onOpenUrl(item.link) })
+            }
+        }
+
+        item { Spacer(Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun MetaChip(label: String, value: String, modifier: Modifier = Modifier) {
+    val palette = LocalLesonPalette.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0x0BFFFFFF))
+            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp)
+    ) {
+        Text(
+            text = label,
+            color = palette.textMute,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.6.sp
+        )
+        Text(
+            text = value,
+            color = palette.text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun NewsCardCompact(item: NewsItem, onClick: () -> Unit) {
+    val palette = LocalLesonPalette.current
+    GlassCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BadgePill(text = item.tag.uppercase(), color = palette.accent)
+            if (item.date.isNotBlank()) {
+                Text(
+                    text = item.date.take(16),
+                    color = palette.textMute,
+                    fontSize = 10.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = item.title,
+            color = palette.text,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            lineHeight = 20.sp
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = item.body,
+            color = palette.textDim,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

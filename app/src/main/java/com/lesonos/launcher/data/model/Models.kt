@@ -1,0 +1,212 @@
+package com.lesonos.launcher.data.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class AccountType {
+    @SerialName("lesonos")
+    LESONOS,
+
+    @SerialName("microsoft")
+    MICROSOFT
+}
+
+@Serializable
+data class Account(
+    val type: AccountType = AccountType.LESONOS,
+    val username: String,
+    val displayName: String = username,
+    val uuid: String,
+    val accessToken: String = "offline",
+    val rank: String = "default",
+    val coins: Int = 0,
+    val avatar: String = "https://leson-os.online/get_avatar.php?username=$username",
+    val addedAt: Long = System.currentTimeMillis()
+)
+
+sealed interface AuthResult {
+    data class Success(val account: Account) : AuthResult
+    data class Require2FA(
+        val method: String,
+        val emailMasked: String?,
+        val message: String
+    ) : AuthResult
+    data class Error(val message: String) : AuthResult
+}
+
+@Serializable
+data class DistributionRoot(
+    val version: String = "1.0.5",
+    val rss: String = "https://leson-os.online/launcher/rss.xml",
+    val servers: List<DistroServer> = emptyList()
+)
+
+@Serializable
+data class DistroServer(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val icon: String = "",
+    val version: String = "26.3",
+    val address: String = "leson-os.online",
+    val minecraftVersion: String = "26.3",
+    val mainServer: Boolean = false,
+    val autoconnect: Boolean = true,
+    val javaOptions: DistroJavaOptions = DistroJavaOptions(),
+    val modules: List<DistroModule> = emptyList()
+)
+
+@Serializable
+data class DistroJavaOptions(
+    val supported: String = ">=25",
+    val suggestedMajor: Int = 25,
+    val ram: DistroRamOptions = DistroRamOptions()
+)
+
+@Serializable
+data class DistroRamOptions(
+    val recommended: Int = 4096,
+    val minimum: Int = 2048
+)
+
+@Serializable
+data class DistroModule(
+    val id: String,
+    val name: String = "",
+    val type: String = "Library",
+    val artifact: DistroArtifact = DistroArtifact(),
+    val subModules: List<DistroModule> = emptyList()
+)
+
+@Serializable
+data class DistroArtifact(
+    val size: Long = 0L,
+    @SerialName("MD5") val md5: String = "",
+    val url: String = "",
+    val path: String? = null
+)
+
+@Serializable
+data class ServerStatus(
+    val online: Boolean = false,
+    val players: Int = 0,
+    val max: Int = 120
+)
+
+@Serializable
+data class NewsItem(
+    val title: String,
+    val tag: String = "Обновление",
+    val date: String = "",
+    val link: String = "https://leson-os.online",
+    val body: String = ""
+)
+
+@Serializable
+data class ActivityStats(
+    val points: Int = 0,
+    val rankPos: Int? = null,
+    val available: Boolean = false
+)
+
+enum class RendererBackend(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val envLibrary: String
+) {
+    MOBILE_GLUES(
+        id = "mobileglues",
+        title = "MobileGlues (OpenGL 4.6 → GLES 3.2)",
+        subtitle = "Рекомендуется для MC 26.3 + Sodium + Iris Shaders",
+        envLibrary = "libmobileglues.so"
+    ),
+    VULKAN_TURNIP(
+        id = "vulkan",
+        title = "Vulkan / Turnip (Native Vulkan)",
+        subtitle = "Максимальный FPS на Snapdragon Adreno и Vulkan 1.3 GPU",
+        envLibrary = "libvulkan_freedreno.so"
+    ),
+    ZINK(
+        id = "zink",
+        title = "Mesa Zink (OpenGL → Vulkan)",
+        subtitle = "Полноценный OpenGL поверх Vulkan с поддержкой шейдеров",
+        envLibrary = "libOSMesa_zink.so"
+    ),
+    GL4ES(
+        id = "gl4es",
+        title = "NG-GL4ES (OpenGL 2.1 / 3.2)",
+        subtitle = "Максимальная совместимость для старых GPU и Mali",
+        envLibrary = "libgl4es_114.so"
+    );
+
+    companion object {
+        fun fromId(id: String): RendererBackend = entries.firstOrNull { it.id == id } ?: MOBILE_GLUES
+    }
+}
+
+enum class TouchLayoutPreset(val id: String, val title: String) {
+    THUMBSTICK("thumbstick", "Джойстик + Сенсорные кнопки"),
+    DPAD("dpad", "Классический D-Pad (как в Bedrock)"),
+    TABLET("tablet", "Планшет / Геймпад (увеличенная сетка)");
+
+    companion object {
+        fun fromId(id: String): TouchLayoutPreset = entries.firstOrNull { it.id == id } ?: THUMBSTICK
+    }
+}
+
+enum class LaunchEngineMode(val id: String, val title: String, val subtitle: String) {
+    AUTO("auto", "Автовыбор (Рекомендуется)", "Использует установленный Zalith/Mojo/Pojav или встроенный движок"),
+    EMBEDDED("embedded", "Встроенный движок LesonOS", "Запуск через встроенный HUD, профиль 26.3 и JRE 25 runtime"),
+    ZALITH("zalith", "ZalithLauncher 2 Core", "Синхронизация 26.3 Fabric и запуск через ZalithLauncher 2"),
+    MOJO("mojo", "MojoLauncher / MJLauncher Core", "Синхронизация 26.3 Fabric и запуск через MojoLauncher"),
+    POJAV("pojav", "PojavLauncher Core", "Синхронизация 26.3 Fabric и запуск через PojavLauncher");
+
+    companion object {
+        fun fromId(id: String): LaunchEngineMode = entries.firstOrNull { it.id == id } ?: AUTO
+    }
+}
+
+@Serializable
+data class LauncherSettings(
+    val ramMaxMb: Int = 3072,
+    val ramMinMb: Int = 1024,
+    val rendererId: String = RendererBackend.MOBILE_GLUES.id,
+    val launchEngineId: String = LaunchEngineMode.AUTO.id,
+    val touchControlsEnabled: Boolean = true,
+    val touchLayoutId: String = TouchLayoutPreset.THUMBSTICK.id,
+    val touchOpacity: Float = 0.78f,
+    val touchScale: Float = 1.0f,
+    val touchSensitivity: Float = 1.0f,
+    val irisShadersEnabled: Boolean = true,
+    val selectedShaderPack: String = "",
+    val autoConnect: Boolean = true,
+    val autoAcceptResourcePack: Boolean = true,
+    val renderScalePercent: Int = 85,
+    val jvmExtraArgs: String = "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:MaxGCPauseMillis=50",
+    val selectedServerId: String = "LesonOS-Main-RU"
+)
+
+enum class LogLevel { INFO, WARN, ERROR, SUCCESS }
+
+data class LogEntry(
+    val timestamp: String,
+    val level: LogLevel,
+    val tag: String,
+    val message: String
+)
+
+data class SyncProgress(
+    val active: Boolean = false,
+    val stage: String = "",
+    val message: String = "",
+    val percent: Int = 0
+)
+
+data class AppUpdateInfo(
+    val latestTag: String,
+    val downloadUrl: String,
+    val releaseNotes: String,
+    val hasUpdate: Boolean
+)

@@ -1,0 +1,148 @@
+name: Build & Release Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version name override (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve version metadata
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "${{ github.event.inputs.version }}" ]]; then
+            VER="${{ github.event.inputs.version }}"
+          else
+            VER="1.0.0"
+          fi
+          IFS='.' read -r MAJ MIN PAT <<< "${VER%%-*}"
+          CODE=$(( ${MAJ:-1} * 10000 + ${MIN:-0} * 100 + ${PAT:-0} ))
+          echo "version_name=${VER}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${CODE}" >> "$GITHUB_OUTPUT"
+          echo "Building LesonOS Launcher Mobile v${VER} (versionCode=${CODE})"
+
+      - name: Prepare Release Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS_PATH="${RUNNER_TEMP}/lesonos-release.jks"
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "$KS_PATH"
+            echo "ANDROID_KEYSTORE_PATH=${KS_PATH}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=${STORE_PASS}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=${KEY_PASS}" >> "$GITHUB_ENV"
+            echo "Using repository release keystore from secrets."
+          else
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -alias lesonos \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "LesonOSRelease2026!" \
+              -keypass "LesonOSRelease2026!" \
+              -dname "CN=LesonOS-MC, OU=Mobile, O=LesonOS, L=Moscow, C=RU"
+            echo "ANDROID_KEYSTORE_PATH=${KS_PATH}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=LesonOSRelease2026!" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=lesonos" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=LesonOSRelease2026!" >> "$GITHUB_ENV"
+            echo "Generated ephemeral release keystore (add ANDROID_KEYSTORE_* secrets for persistent signing)."
+          fi
+
+      - name: Build signed universal APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease \
+            -PAPP_VERSION_NAME="${{ steps.meta.outputs.version_name }}" \
+            -PAPP_VERSION_CODE="${{ steps.meta.outputs.version_code }}"
+          mkdir -p release-out
+          cp app/build/outputs/apk/release/app-release.apk \
+            "release-out/LesonOS-Launcher-v${{ steps.meta.outputs.version_name }}-universal.apk"
+          cp app/build/outputs/apk/release/app-release.apk \
+            "release-out/LesonOS-Launcher.apk"
+
+      - name: Build signed arm64-v8a APK
+        run: |
+          ./gradlew assembleRelease \
+            -PBUILD_ABI=arm64-v8a \
+            -PAPP_VERSION_NAME="${{ steps.meta.outputs.version_name }}" \
+            -PAPP_VERSION_CODE="${{ steps.meta.outputs.version_code }}"
+          ARM_APK=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -n 1)
+          cp "$ARM_APK" \
+            "release-out/LesonOS-Launcher-v${{ steps.meta.outputs.version_name }}-arm64-v8a.apk"
+
+      - name: Generate SHA-256 Checksums
+        run: |
+          cd release-out
+          sha256sum *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lesonos-launcher-android-${{ steps.meta.outputs.version_name }}
+          path: release-out/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: LesonOS Launcher Mobile v${{ steps.meta.outputs.version_name }}
+          generate_release_notes: true
+          body: |
+            ### LesonOS Launcher Mobile v${{ steps.meta.outputs.version_name }} (Android)
+            - Единый неоновый дизайн и сезонные темы с `https://leson-os.online` (Лето = стоковая рыжая тема)
+            - Вход через `leson-os.online/launcher_auth.php` (2FA Email/TOTP, Offline UUID v3) и Microsoft OAuth
+            - Профиль игрока с 2D/3D превью скина, рангом, LeCoin и активностью
+            - Только 2 официальных сервера MC **26.3 Fabric** (`leson-os.online` RU и `eu.leson-os.online` Global) + Fabulously Optimized + Simple Voice Chat + `servers.dat` (`acceptTextures=1`) + Bedrock fallback (`:19132`)
+
+            **Файлы:**
+            - `LesonOS-Launcher-v${{ steps.meta.outputs.version_name }}-arm64-v8a.apk` — для современных Android телефонов/планшетов (ARM64)
+            - `LesonOS-Launcher-v${{ steps.meta.outputs.version_name }}-universal.apk` — универсальный APK (ARM64 + x86_64 / Waydroid)
+            - `LesonOS-Launcher.apk` — прямая ссылка для сайта `https://leson-os.online/builds/LesonOS-Launcher.apk`
+          files: |
+            release-out/*.apk
+            release-out/SHA256SUMS.txt
+
+      - name: Deploy APK to leson-os.online via SCP
+        if: ${{ secrets.SERVER_IP != '' && secrets.SERVER_USER != '' && secrets.SSH_PRIVATE_KEY != '' }}
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "release-out/LesonOS-Launcher.apk"
+          target: "/opt/sites/minecraft/builds/"
+          strip_components: 1
+          overwrite: true

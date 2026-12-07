@@ -1,0 +1,4 @@
+-keep class com.lesonos.launcher.data.model.** { *; }
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+-dontwarn okhttp3.**
+-dontwarn okio.**
