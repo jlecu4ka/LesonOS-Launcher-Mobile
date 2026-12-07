@@ -57,6 +57,10 @@ fun SettingsScreen(
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onSelectBedrockVersion: (String) -> Unit,
     onDownloadSelectedBedrock: () -> Unit,
+    onDownloadFromGooglePlay: () -> Unit,
+    onOpenGooglePlayAuth: () -> Unit,
+    onLogoutGooglePlay: () -> Unit,
+    onRequestIgnoreBattery: () -> Unit,
     onImportLocalApk: () -> Unit,
     onInstallCachedApk: (File) -> Unit,
     onClearBedrockCache: () -> Unit,
@@ -134,6 +138,63 @@ fun SettingsScreen(
             }
         }
 
+        // 0. Google Play Direct Installer Card (LeviLauncher v1.7.0+ style)
+        item {
+            GlassCard(highlighted = state.googlePlayAccount != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Установщик Google Play (Лицензия)",
+                        color = palette.text,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                    BadgePill(
+                        text = if (state.googlePlayAccount != null) "ПОДКЛЮЧЁН" else "НЕ ВОШЁЛ",
+                        color = if (state.googlePlayAccount != null) palette.success else palette.accent
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (state.googlePlayAccount != null) {
+                        "Аккаунт: ${state.googlePlayAccount.email}" +
+                            if (state.playStoreLatestVersion.isNotBlank()) " • В Google Play: ${state.playStoreLatestVersion}" else ""
+                    } else {
+                        "Войдите в Google-аккаунт с купленным Minecraft Bedrock, чтобы напрямую скачивать и устанавливать официальные Split-APK."
+                    },
+                    color = palette.textDim,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (state.googlePlayAccount != null) {
+                        NeonPrimaryButton(
+                            text = "⬇ СКАЧАТЬ ИЗ GOOGLE PLAY",
+                            onClick = onDownloadFromGooglePlay,
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeonSecondaryButton(
+                            text = "Выйти",
+                            onClick = onLogoutGooglePlay
+                        )
+                    } else {
+                        NeonPrimaryButton(
+                            text = "▶ ВОЙТИ В GOOGLE PLAY",
+                            onClick = onOpenGooglePlayAuth,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. Bedrock Version & APK Installer Management
         item {
             GlassCard {
@@ -148,7 +209,7 @@ fun SettingsScreen(
                     "Установлено: ${state.installedBedrock.versionName.ifBlank { "Да" }}"
                 } else "Не установлен на устройстве"
                 Text(
-                    text = "$instLabel • Актуальная на сервере Geyser: ${state.geyserStatus.version}",
+                    text = "$instLabel • Geyser: ${state.geyserStatus.version} (${state.geyserStatus.transport})",
                     color = palette.textDim,
                     fontSize = 12.sp
                 )
@@ -190,7 +251,7 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f)
                     )
                     NeonSecondaryButton(
-                        text = "📦 Выбрать .APK",
+                        text = "📦 .APK / .APKS",
                         onClick = onImportLocalApk,
                         accentBorder = true
                     )
@@ -199,7 +260,7 @@ fun SettingsScreen(
                 if (state.cachedBedrockApks.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "Скачанные APK установщики:",
+                        text = "Скачанные APK / APKS установщики:",
                         color = palette.textMute,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
@@ -251,20 +312,35 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Interface & Launch Behavior
+        // 2. Stability, Anti-Disconnect & Interface
         item {
             GlassCard {
-                Text("Интерфейс и запуск", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("Стабильность соединения и запуск", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Spacer(Modifier.height(8.dp))
                 SettingToggleRow(
-                    title = "Битмап Voxel-переходы при навигации (как на сайте)",
-                    checked = s.voxelTransitionsEnabled,
-                    onCheckedChange = { c -> onUpdateSettings { it.copy(voxelTransitionsEnabled = c) } }
+                    title = "Foreground Service (удерживать сессию при сворачивании, защита от вылетов)",
+                    checked = s.keepAliveForegroundService,
+                    onCheckedChange = { c -> onUpdateSettings { it.copy(keepAliveForegroundService = c) } }
                 )
                 SettingToggleRow(
                     title = "Автоподключение к серверу при запуске Bedrock",
                     checked = s.autoConnectOnLaunch,
                     onCheckedChange = { c -> onUpdateSettings { it.copy(autoConnectOnLaunch = c) } }
+                )
+                SettingToggleRow(
+                    title = "Битмап Voxel-переходы при навигации (как на сайте)",
+                    checked = s.voxelTransitionsEnabled,
+                    onCheckedChange = { c -> onUpdateSettings { it.copy(voxelTransitionsEnabled = c) } }
+                )
+                Spacer(Modifier.height(8.dp))
+                NeonSecondaryButton(
+                    text = if (state.batteryOptimizationIgnored)
+                        "✓ Оптимизация батареи отключена (Doze не рвёт сеть)"
+                    else
+                        "⚡ Отключить оптимизацию батареи (фикс вылетов в фоне)",
+                    onClick = onRequestIgnoreBattery,
+                    accentBorder = !state.batteryOptimizationIgnored,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
                 NeonSecondaryButton(

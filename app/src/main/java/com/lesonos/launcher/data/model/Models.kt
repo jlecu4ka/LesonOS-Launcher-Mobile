@@ -25,6 +25,14 @@ data class Account(
     val addedAt: Long = System.currentTimeMillis()
 )
 
+@Serializable
+data class GooglePlayAccount(
+    val email: String,
+    val aasToken: String,
+    val displayName: String = email,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
 sealed interface AuthResult {
     data class Success(val account: Account) : AuthResult
     data class Require2FA(
@@ -48,7 +56,7 @@ data class DistroServer(
     val name: String,
     val description: String = "",
     val icon: String = "",
-    val version: String = "26.3",
+    val version: String = "26.62",
     val address: String = "leson-os.online",
     val bedrockPort: Int = 19132,
     val minecraftVersion: String = "26.3",
@@ -98,9 +106,10 @@ data class ServerStatus(
 @Serializable
 data class GeyserBedrockStatus(
     val online: Boolean = false,
-    val version: String = "26.52",
-    val protocolName: String = "1.26.51",
-    val protocolVersion: Int = 2193,
+    val version: String = "26.62",
+    val protocolName: String = "1.26.62",
+    val protocolVersion: Int = 0,
+    val transport: String = "NetherNet",
     val playersOnline: Int = 0,
     val playersMax: Int = 120,
     val pingMs: Int = -1,
@@ -114,6 +123,10 @@ data class BedrockVersionEntry(
     val notes: String = "",
     val recommended: Boolean = false,
     val downloadUrl: String = "",
+    val versionCode: Long = 0L,
+    val channel: String = "release",
+    val transport: String = "NetherNet",
+    val playDownloadSupported: Boolean = true,
     val fallbackStoreUrl: String = "https://play.google.com/store/apps/details?id=com.mojang.minecraftpe"
 )
 
@@ -209,6 +222,7 @@ data class LauncherSettings(
     val selectedServerId: String = "LesonOS-Main-RU",
     val selectedBedrockVersion: String = "auto",
     val autoConnectOnLaunch: Boolean = false, // OFF by default per user requirement!
+    val keepAliveForegroundService: Boolean = true, // Keeps session alive on app switch (like LeviLauncher v1.7.2)
     val voxelTransitionsEnabled: Boolean = true,
     val customBedrockApkUrl: String = "",
     val bedrockCatalogUrl: String = "https://leson-os.online/launcher/bedrock.json",

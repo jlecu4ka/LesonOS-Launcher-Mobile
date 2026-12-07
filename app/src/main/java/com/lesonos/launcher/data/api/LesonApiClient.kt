@@ -73,9 +73,9 @@ class LesonApiClient {
             DistroServer(
                 id = "LesonOS-Main-RU",
                 name = "LesonOS-MC • Основной (RU)",
-                description = "Прямое подключение для РФ и СНГ через GeyserMC (порт 19132). Vanilla+, Анархия, Хаб, GunGame и Мини-игры.",
+                description = "Прямое подключение для РФ и СНГ через GeyserMC (порт 19132, NetherNet TCP+UDP). Vanilla+, Анархия, Хаб, GunGame и Мини-игры.",
                 icon = "$SITE_URL/launcher/icons/icon2-128.png",
-                version = "26.52",
+                version = "26.62",
                 address = "leson-os.online",
                 bedrockPort = 19132,
                 minecraftVersion = "26.3",
@@ -85,9 +85,9 @@ class LesonApiClient {
             DistroServer(
                 id = "LesonOS-Main-EU",
                 name = "LesonOS-MC • Европа / Global",
-                description = "Международный маршрут через EU-шлюз GeyserMC (порт 19132). Vanilla+, Анархия, Хаб, GunGame и Мини-игры.",
+                description = "Международный маршрут через EU-шлюз GeyserMC (порт 19132, NetherNet TCP+UDP). Vanilla+, Анархия, Хаб, GunGame и Мини-игры.",
                 icon = "$SITE_URL/launcher/icons/icon2-128.png",
-                version = "26.52",
+                version = "26.62",
                 address = "eu.leson-os.online",
                 bedrockPort = 19132,
                 minecraftVersion = "26.3",

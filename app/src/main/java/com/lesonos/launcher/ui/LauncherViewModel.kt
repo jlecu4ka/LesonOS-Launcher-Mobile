@@ -14,6 +14,7 @@ import com.lesonos.launcher.data.model.AuthResult
 import com.lesonos.launcher.data.model.BedrockVersionEntry
 import com.lesonos.launcher.data.model.DistroServer
 import com.lesonos.launcher.data.model.GeyserBedrockStatus
+import com.lesonos.launcher.data.model.GooglePlayAccount
 import com.lesonos.launcher.data.model.InstalledBedrockInfo
 import com.lesonos.launcher.data.model.LauncherSettings
 import com.lesonos.launcher.data.model.NewsItem
@@ -21,9 +22,11 @@ import com.lesonos.launcher.data.model.ServerStatus
 import com.lesonos.launcher.data.model.SyncProgress
 import com.lesonos.launcher.data.store.LauncherLogger
 import com.lesonos.launcher.data.store.LauncherStorage
+import com.lesonos.launcher.engine.BedrockKeepAliveService
 import com.lesonos.launcher.engine.BedrockManager
 import com.lesonos.launcher.engine.DetectedCoreEngine
 import com.lesonos.launcher.engine.GameSyncEngine
+import com.lesonos.launcher.engine.GooglePlayBedrockInstaller
 import com.lesonos.launcher.engine.RuntimeCoreBridge
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +49,12 @@ data class LauncherUiState(
     val activeTab: LauncherTab = LauncherTab.PLAY,
     val accounts: List<Account> = emptyList(),
     val selectedAccount: Account? = null,
+    val googlePlayAccount: GooglePlayAccount? = null,
+    val googlePlayModalOpen: Boolean = false,
+    val googlePlayLoading: Boolean = false,
+    val googlePlayError: String? = null,
+    val playStoreLatestVersion: String = "",
+    val batteryOptimizationIgnored: Boolean = true,
     val servers: List<DistroServer> = LesonApiClient.fallbackServers(),
     val distroVersion: String = "1.0.5",
     val serverStatus: ServerStatus = ServerStatus(),
@@ -91,15 +100,12 @@ data class LauncherUiState(
     val isBedrockCompatible: Boolean
         get() {
             if (!installedBedrock.installed) return false
-            val inst = installedBedrock.versionName
-            val live = geyserStatus.version
-            val proto = geyserStatus.protocolName
-            if (inst.isBlank()) return true
-            if (live.isNotBlank() && (inst.startsWith(live) || inst.contains(live))) return true
-            if (proto.isNotBlank() && (inst.startsWith(proto) || inst.contains(proto))) return true
-            val instMaj = inst.removePrefix("1.").substringBefore('.')
-            val liveMaj = live.removePrefix("1.").substringBefore('.')
-            return instMaj.isNotBlank() && instMaj == liveMaj
+            if (installedBedrock.versionName.isBlank()) return true
+            return BedrockManager.areVersionsCompatible(
+                installedVersion = installedBedrock.versionName,
+                targetVersion = geyserStatus.version,
+                protocolName = geyserStatus.protocolName
+            )
         }
 }
 
@@ -109,6 +115,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val api = LesonApiClient()
     private val msAuth = MicrosoftAuthClient(api.httpClient)
     val bedrockManager = BedrockManager(application, api.httpClient)
+    val googlePlayInstaller = GooglePlayBedrockInstaller(application, api.httpClient)
     private val syncEngine = GameSyncEngine(application, api.httpClient)
     val coreBridge = RuntimeCoreBridge(application)
 
@@ -124,12 +131,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val selectedUuid = storage.getSelectedAccountUuid()
         val selected = accounts.firstOrNull { it.uuid.equals(selectedUuid, ignoreCase = true) }
             ?: accounts.firstOrNull()
+        val playAccount = storage.loadGooglePlayAccount()
         val settings = storage.loadSettings()
 
         _uiState.update {
             it.copy(
                 accounts = accounts,
                 selectedAccount = selected,
+                googlePlayAccount = playAccount,
+                batteryOptimizationIgnored = bedrockManager.isBatteryOptimizationIgnored(),
                 settings = settings,
                 totalDeviceRamMb = storage.totalDeviceRamMb,
                 installedBedrock = bedrockManager.getInstalledBedrock(),
@@ -146,11 +156,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         refreshNews()
         refreshServerStatus()
         selected?.let { refreshProfileExtras(it) }
+        playAccount?.let { refreshPlayStoreVersion(it) }
 
         viewModelScope.launch {
+            var tick = 0
             while (true) {
                 delay(30_000L)
+                tick++
                 refreshServerStatus()
+                if (tick % 2 == 0) {
+                    refreshBedrockEnvironment()
+                }
             }
         }
     }
@@ -169,6 +185,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update {
             it.copy(
                 installedBedrock = bedrockManager.getInstalledBedrock(),
+                batteryOptimizationIgnored = bedrockManager.isBatteryOptimizationIgnored(),
                 cachedBedrockApks = bedrockManager.listCachedApks(),
                 detectedCores = coreBridge.detectCores(),
                 embeddedJreReady = coreBridge.hasEmbeddedJre25(),
@@ -192,7 +209,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             if (showFeedback) {
-                showToast("Актуальная версия Geyser: Bedrock ${geyser.version}")
+                showToast("Geyser: Bedrock ${geyser.version} (${geyser.transport})")
             }
         }
     }
@@ -203,6 +220,109 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             delay(3400L)
             _uiState.update { if (it.toastMessage == msg) it.copy(toastMessage = null) else it }
         }
+    }
+
+    // === GOOGLE PLAY INSTALLER AUTH & DOWNLOAD (LeviLauncher v1.7.0+ style) ===
+    fun openGooglePlayAuth() {
+        _uiState.update { it.copy(googlePlayModalOpen = true, googlePlayError = null) }
+    }
+
+    fun closeGooglePlayAuth() {
+        _uiState.update { it.copy(googlePlayModalOpen = false, googlePlayError = null, googlePlayLoading = false) }
+    }
+
+    fun signInGooglePlay(email: String, oauthOrAasToken: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(googlePlayLoading = true, googlePlayError = null) }
+            val res = googlePlayInstaller.exchangeOAuthTokenForAas(email, oauthOrAasToken)
+            res.onSuccess { acc ->
+                storage.saveGooglePlayAccount(acc)
+                _uiState.update {
+                    it.copy(
+                        googlePlayAccount = acc,
+                        googlePlayLoading = false,
+                        googlePlayModalOpen = false,
+                        googlePlayError = null
+                    )
+                }
+                showToast("Google Play подключён: ${acc.email}")
+                refreshPlayStoreVersion(acc)
+            }.onFailure { err ->
+                val msg = err.message ?: "Не удалось войти в Google Play"
+                LauncherLogger.error("GooglePlay", msg)
+                _uiState.update { it.copy(googlePlayLoading = false, googlePlayError = msg) }
+            }
+        }
+    }
+
+    fun logoutGooglePlay() {
+        storage.saveGooglePlayAccount(null)
+        _uiState.update {
+            it.copy(
+                googlePlayAccount = null,
+                playStoreLatestVersion = "",
+                googlePlayError = null
+            )
+        }
+        LauncherLogger.info("GooglePlay", "Выход из аккаунта Google Play выполнен.")
+        showToast("Аккаунт Google Play отключён")
+    }
+
+    private fun refreshPlayStoreVersion(account: GooglePlayAccount) {
+        viewModelScope.launch {
+            googlePlayInstaller.fetchPlayMinecraftInfo(account).onSuccess { info ->
+                _uiState.update { it.copy(playStoreLatestVersion = info.versionName) }
+            }
+        }
+    }
+
+    fun downloadAndInstallFromGooglePlay() {
+        val state = _uiState.value
+        if (state.syncProgress.active) return
+
+        val playAcc = state.googlePlayAccount
+        if (playAcc == null) {
+            openGooglePlayAuth()
+            showToast("Войдите в Google-аккаунт с лицензией Minecraft")
+            return
+        }
+
+        if (!bedrockManager.canRequestPackageInstalls()) {
+            showToast("Разрешите установку APK для LesonOS Launcher")
+            bedrockManager.openInstallPermissionSettings()
+            return
+        }
+
+        val targetCode = state.selectedBedrockEntry?.versionCode?.toInt() ?: 0
+
+        viewModelScope.launch {
+            try {
+                val dl = googlePlayInstaller.downloadMinecraftFromPlay(
+                    account = playAcc,
+                    requestedVersionCode = targetCode,
+                    onProgress = { p -> _uiState.update { it.copy(syncProgress = p) } }
+                )
+                val ok = googlePlayInstaller.installSplitApks(
+                    apkFiles = dl.apkFiles,
+                    onProgress = { p -> _uiState.update { it.copy(syncProgress = p) } }
+                )
+                if (ok) {
+                    showToast("Подтвердите установку Bedrock ${dl.versionName} в окне Android")
+                } else {
+                    showToast("Не удалось запустить установку Split-APK")
+                }
+            } catch (e: Exception) {
+                val msg = e.message ?: "Ошибка загрузки из Google Play"
+                LauncherLogger.error("GooglePlay", msg)
+                _uiState.update { it.copy(syncProgress = SyncProgress(false)) }
+                showToast(msg)
+            }
+        }
+    }
+
+    fun requestIgnoreBatteryOptimizations() {
+        bedrockManager.requestIgnoreBatteryOptimizations()
+        showToast("Отключите ограничения батареи для стабильного подключения")
     }
 
     fun openAuthModal() {
@@ -328,6 +448,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val next = transform(_uiState.value.settings)
         storage.saveSettings(next)
         _uiState.update { it.copy(settings = next) }
+        if (!next.keepAliveForegroundService) {
+            BedrockKeepAliveService.stop(getApplication())
+        }
     }
 
     fun unlockDevJavaWithKey(keyInput: String): Boolean {
@@ -399,7 +522,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val ok = bedrockManager.launchBedrock(
                 serverHost = srv.address,
                 serverPort = srv.bedrockPort,
-                autoConnect = state.settings.autoConnectOnLaunch
+                autoConnect = state.settings.autoConnectOnLaunch,
+                keepAliveService = state.settings.keepAliveForegroundService
             )
             if (ok) {
                 showToast(
@@ -414,8 +538,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        // Not installed -> download selected version APK (or install cached APK) and lead user to install + launch
-        downloadAndInstallSelectedBedrock()
+        // Not installed -> prefer Google Play downloader if signed in, otherwise APK download
+        if (state.googlePlayAccount != null) {
+            downloadAndInstallFromGooglePlay()
+        } else {
+            downloadAndInstallSelectedBedrock()
+        }
     }
 
     fun downloadAndInstallSelectedBedrock() {
@@ -423,9 +551,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (state.syncProgress.active) return
 
         val entry = state.selectedBedrockEntry
-        val targetVersion = entry?.version ?: state.geyserStatus.version.ifBlank { "26.52" }
+        val targetVersion = entry?.version ?: state.geyserStatus.version.ifBlank { BedrockManager.LATEST_STABLE_BEDROCK }
 
-        // 1. Check if APK for this version is already downloaded locally
+        // 1. Check if APK/APKS for this version is already downloaded locally
         val cached = bedrockManager.getCachedApkForVersion(targetVersion)
         if (cached != null) {
             installApkWithPermissionCheck(cached)
@@ -435,7 +563,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         // 2. Determine download URL (custom URL overrides catalog URL)
         val url = state.settings.customBedrockApkUrl.trim().ifBlank { entry?.downloadUrl.orEmpty() }
         if (url.isBlank()) {
-            showToast("Укажите ссылку на APK в Настройках или импортируйте локальный .apk")
+            if (state.googlePlayAccount != null) {
+                downloadAndInstallFromGooglePlay()
+            } else {
+                openGooglePlayAuth()
+                showToast("Войдите в Google Play или укажите прямую ссылку на APK")
+            }
             return
         }
 
@@ -460,7 +593,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun importAndInstallLocalBedrockApk(uri: Uri) {
         viewModelScope.launch {
-            _uiState.update { it.copy(syncProgress = SyncProgress(true, "import", "Копирование локального APK...", 50)) }
+            _uiState.update { it.copy(syncProgress = SyncProgress(true, "import", "Копирование локального APK/APKS...", 50)) }
             val file = bedrockManager.importLocalApk(uri)
             _uiState.update {
                 it.copy(
@@ -471,7 +604,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (file != null) {
                 installApkWithPermissionCheck(file)
             } else {
-                showToast("Не удалось прочитать выбранный .apk файл")
+                showToast("Не удалось прочитать выбранный файл .apk / .apks")
             }
         }
     }
@@ -482,6 +615,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             bedrockManager.openInstallPermissionSettings()
             return
         }
+        val isSplitBundle = apkFile.name.endsWith(".apks", true) ||
+            apkFile.name.endsWith(".xapk", true) ||
+            apkFile.name.endsWith(".zip", true)
+        if (isSplitBundle) {
+            viewModelScope.launch {
+                val ok = googlePlayInstaller.installApksArchive(apkFile) { p ->
+                    _uiState.update { it.copy(syncProgress = p) }
+                }
+                if (ok) {
+                    showToast("Подтвердите установку Split-APK в системном окне Android")
+                } else {
+                    showToast("Ошибка установки Split-APK архива")
+                }
+            }
+            return
+        }
+
         val ok = bedrockManager.promptInstallApk(apkFile)
         if (ok) {
             showToast("Подтвердите установку Bedrock — после этого нажмите «Играть»!")

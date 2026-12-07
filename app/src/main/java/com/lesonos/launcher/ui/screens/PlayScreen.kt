@@ -34,7 +34,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lesonos.launcher.data.model.NewsItem
-import com.lesonos.launcher.engine.BedrockManager
 import com.lesonos.launcher.ui.LauncherUiState
 import com.lesonos.launcher.ui.components.BadgePill
 import com.lesonos.launcher.ui.components.GlassCard
@@ -49,6 +48,8 @@ fun PlayScreen(
     state: LauncherUiState,
     onPlayOrInstallBedrock: () -> Unit,
     onDownloadSelectedBedrock: () -> Unit,
+    onDownloadFromGooglePlay: () -> Unit,
+    onOpenGooglePlayAuth: () -> Unit,
     onImportLocalApk: () -> Unit,
     onAddServerToBedrock: () -> Unit,
     onSelectBedrockVersion: (String) -> Unit,
@@ -92,7 +93,7 @@ fun PlayScreen(
                     ) {
                         StatusDot(online = geyser.online || state.serverStatus.online)
                         Text(
-                            text = "BEDROCK EDITION • GEYSER",
+                            text = "BEDROCK • ${geyser.transport.uppercase()}",
                             color = palette.primary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -117,7 +118,7 @@ fun PlayScreen(
                 Spacer(Modifier.height(6.dp))
 
                 Text(
-                    text = "Мобильный вход на LesonOS-MC через GeyserMC. Поддержка ARM64 телефонов и планшетов.",
+                    text = "Мобильный вход на LesonOS-MC через GeyserMC (NetherNet / RakNet). Поддержка установки из Google Play и .apk/.apks.",
                     color = palette.textDim,
                     fontSize = 13.sp,
                     lineHeight = 18.sp
@@ -151,7 +152,7 @@ fun PlayScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MetaChip(
-                        label = "СЕРВЕР (UDP)",
+                        label = "СЕРВЕР (TCP+UDP)",
                         value = "${server.address}:${server.bedrockPort}",
                         modifier = Modifier.weight(1f)
                     )
@@ -175,7 +176,7 @@ fun PlayScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "ВЫБОР ВЕРСИИ BEDROCK",
+                        text = "ВЫБОР ВЕРСИИ BEDROCK (2026)",
                         color = palette.textMute,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -217,6 +218,13 @@ fun PlayScreen(
                                 Text(
                                     text = "★ GEYSER",
                                     color = palette.success,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            } else if (entry.channel == "beta") {
+                                Text(
+                                    text = "BETA",
+                                    color = palette.accent,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
@@ -311,7 +319,7 @@ fun PlayScreen(
                             text = if (state.settings.autoConnectOnLaunch)
                                 "Передаст ${server.address}:${server.bedrockPort} при старте игры"
                             else
-                                "Выключено — откроет чистый Minecraft Bedrock без автологина",
+                                "Выключено — откроет чистый Minecraft Bedrock без пересоздания сессии",
                             color = palette.textMute,
                             fontSize = 10.sp
                         )
@@ -324,6 +332,7 @@ fun PlayScreen(
                 val primaryLabel = when {
                     state.syncProgress.active -> "⏳ ЗАГРУЗКА BEDROCK ${selectedVer?.version.orEmpty()}..."
                     installed.installed -> "▶ ИГРАТЬ В MINECRAFT BEDROCK"
+                    state.googlePlayAccount != null -> "⬇ УСТАНОВИТЬ ИЗ GOOGLE PLAY"
                     else -> "⬇ СКАЧАТЬ И УСТАНОВИТЬ BEDROCK ${selectedVer?.version ?: geyser.version}"
                 }
                 NeonPrimaryButton(
@@ -335,33 +344,35 @@ fun PlayScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                // Secondary Bedrock Controls
+                // Secondary Bedrock Controls: Google Play direct installer + Add Server / APK import
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val gplayLabel = if (state.googlePlayAccount != null) {
+                        "▶ Google Play (${state.playStoreLatestVersion.ifBlank { "Установить" }})"
+                    } else {
+                        "▶ Войти в Google Play"
+                    }
+                    NeonSecondaryButton(
+                        text = gplayLabel,
+                        onClick = {
+                            if (state.googlePlayAccount != null) onDownloadFromGooglePlay()
+                            else onOpenGooglePlayAuth()
+                        },
+                        accentBorder = true,
+                        modifier = Modifier.weight(1f)
+                    )
                     if (installed.installed) {
                         NeonSecondaryButton(
                             text = "+ Добавить сервер",
                             onClick = onAddServerToBedrock,
-                            accentBorder = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        NeonSecondaryButton(
-                            text = "⬇ Скачать ${selectedVer?.version ?: ""}",
-                            onClick = onDownloadSelectedBedrock,
                             modifier = Modifier.weight(1f)
                         )
                     } else {
                         NeonSecondaryButton(
-                            text = "📦 Локальный .APK",
+                            text = "📦 .APK / .APKS",
                             onClick = onImportLocalApk,
-                            accentBorder = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        NeonSecondaryButton(
-                            text = "Google Play ↗",
-                            onClick = { onOpenUrl(BedrockManager.PLAY_STORE_URL) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -379,15 +390,20 @@ fun PlayScreen(
                     )
                     if (installed.installed) {
                         NeonSecondaryButton(
-                            text = "📦 Свой .APK",
-                            onClick = onImportLocalApk
+                            text = "⬇ APK ${selectedVer?.version ?: ""}",
+                            onClick = onDownloadSelectedBedrock
+                        )
+                    } else {
+                        NeonSecondaryButton(
+                            text = "⚙ Play Аккаунт",
+                            onClick = onOpenGooglePlayAuth
                         )
                     }
                 }
             }
         }
 
-        // Compatibility notice if installed Bedrock differs from live Geyser
+        // Compatibility notice if installed Bedrock differs from live Geyser (now detects 26.5x vs 26.6x NetherNet break!)
         if (installed.installed && !state.isBedrockCompatible && geyser.online) {
             item {
                 GlassCard {
@@ -398,20 +414,23 @@ fun PlayScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Доступна актуальная версия Bedrock ${geyser.version}",
+                                text = "Несовпадение версии Bedrock (${geyser.version})",
                                 color = palette.primary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
                             Text(
-                                text = "Установлено: ${installed.versionName} • Geyser на сервере работает на ${geyser.version} (${geyser.protocolName}).",
+                                text = "Установлено: ${installed.versionName} • Сервер Geyser: ${geyser.version} (${geyser.transport}). Несовместимость версий вызывает вылеты.",
                                 color = palette.textDim,
                                 fontSize = 11.sp
                             )
                         }
                         NeonSecondaryButton(
                             text = "Обновить",
-                            onClick = onDownloadSelectedBedrock,
+                            onClick = {
+                                if (state.googlePlayAccount != null) onDownloadFromGooglePlay()
+                                else onDownloadSelectedBedrock()
+                            },
                             accentBorder = true
                         )
                     }

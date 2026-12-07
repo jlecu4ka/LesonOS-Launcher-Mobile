@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <queries>
         <!-- Android MC Java Runtime Engines (Zalith / Mojo / Pojav) -->
@@ -13,7 +17,7 @@
         <package android:name="git.artdeell.mojo" />
         <package android:name="net.kdt.pojavlaunch" />
         <package android:name="net.kdt.pojavlaunch.debug" />
-        <!-- Minecraft Bedrock Edition fallback -->
+        <!-- Minecraft Bedrock Edition -->
         <package android:name="com.mojang.minecraftpe" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -51,6 +55,19 @@
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
             android:theme="@style/Theme.LesonOSLauncher.Fullscreen" />
+
+        <service
+            android:name=".engine.BedrockKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps Minecraft Bedrock launcher session alive when switching apps to prevent server disconnects" />
+        </service>
+
+        <receiver
+            android:name=".engine.ApkInstallStatusReceiver"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

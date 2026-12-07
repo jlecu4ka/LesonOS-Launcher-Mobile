@@ -3,6 +3,7 @@ package com.lesonos.launcher.data.store
 import android.app.ActivityManager
 import android.content.Context
 import com.lesonos.launcher.data.model.Account
+import com.lesonos.launcher.data.model.GooglePlayAccount
 import com.lesonos.launcher.data.model.LauncherSettings
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -56,6 +57,19 @@ class LauncherStorage(private val context: Context) {
         prefs.edit().putString(KEY_SELECTED_UUID, uuid).apply()
     }
 
+    fun loadGooglePlayAccount(): GooglePlayAccount? {
+        val raw = prefs.getString(KEY_GPLAY_ACCOUNT, null) ?: return null
+        return runCatching { json.decodeFromString<GooglePlayAccount>(raw) }.getOrNull()
+    }
+
+    fun saveGooglePlayAccount(account: GooglePlayAccount?) {
+        if (account == null) {
+            prefs.edit().remove(KEY_GPLAY_ACCOUNT).apply()
+        } else {
+            prefs.edit().putString(KEY_GPLAY_ACCOUNT, json.encodeToString(account)).apply()
+        }
+    }
+
     fun upsertAccount(account: Account): Pair<Account, List<Account>> {
         val existing = loadAccounts().filterNot {
             it.uuid.equals(account.uuid, ignoreCase = true) ||
@@ -85,5 +99,6 @@ class LauncherStorage(private val context: Context) {
         private const val KEY_SETTINGS = "settings_v1"
         private const val KEY_ACCOUNTS = "accounts_v1"
         private const val KEY_SELECTED_UUID = "selected_account_uuid"
+        private const val KEY_GPLAY_ACCOUNT = "google_play_account_v1"
     }
 }

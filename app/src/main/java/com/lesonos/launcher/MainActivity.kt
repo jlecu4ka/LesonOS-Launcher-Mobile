@@ -74,6 +74,7 @@ import com.lesonos.launcher.ui.LauncherViewModel
 import com.lesonos.launcher.ui.components.AmbientNeonBackground
 import com.lesonos.launcher.ui.components.AuthDialog
 import com.lesonos.launcher.ui.components.BadgePill
+import com.lesonos.launcher.ui.components.GooglePlayAuthDialog
 import com.lesonos.launcher.ui.components.McVoxelTransitionOverlay
 import com.lesonos.launcher.ui.components.StatusDot
 import com.lesonos.launcher.ui.components.VoxelTransitionRequest
@@ -94,7 +95,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Auto-detect freshly installed Minecraft Bedrock when returning from Android installer
+        // Auto-detect freshly installed Minecraft Bedrock & battery optimization state
         viewModel.refreshInstalledBedrockState()
     }
 
@@ -127,6 +128,12 @@ class MainActivity : ComponentActivity() {
                     onMicrosoftCode = viewModel::completeMicrosoftOAuth,
                     onSelectAccount = viewModel::selectAccount,
                     onRemoveAccount = viewModel::removeAccount,
+                    onOpenGooglePlayAuth = viewModel::openGooglePlayAuth,
+                    onCloseGooglePlayAuth = viewModel::closeGooglePlayAuth,
+                    onSubmitGooglePlayToken = viewModel::signInGooglePlay,
+                    onLogoutGooglePlay = viewModel::logoutGooglePlay,
+                    onDownloadFromGooglePlay = viewModel::downloadAndInstallFromGooglePlay,
+                    onRequestIgnoreBattery = viewModel::requestIgnoreBatteryOptimizations,
                     onSelectServer = viewModel::selectServer,
                     onRefreshDistro = {
                         viewModel.refreshDistribution(showFeedback = true)
@@ -141,7 +148,7 @@ class MainActivity : ComponentActivity() {
                     onPlayOrInstallBedrock = viewModel::launchOrInstallBedrock,
                     onDownloadSelectedBedrock = viewModel::downloadAndInstallSelectedBedrock,
                     onImportLocalApk = {
-                        apkPicker.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
+                        apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/zip", "*/*"))
                     },
                     onInstallCachedApk = viewModel::installApkWithPermissionCheck,
                     onClearBedrockCache = viewModel::clearBedrockApkCache,
@@ -207,6 +214,12 @@ private fun LesonLauncherRoot(
     onMicrosoftCode: (String) -> Unit,
     onSelectAccount: (String) -> Unit,
     onRemoveAccount: (String) -> Unit,
+    onOpenGooglePlayAuth: () -> Unit,
+    onCloseGooglePlayAuth: () -> Unit,
+    onSubmitGooglePlayToken: (String, String) -> Unit,
+    onLogoutGooglePlay: () -> Unit,
+    onDownloadFromGooglePlay: () -> Unit,
+    onRequestIgnoreBattery: () -> Unit,
     onSelectServer: (String) -> Unit,
     onRefreshDistro: () -> Unit,
     onRefreshBedrock: () -> Unit,
@@ -285,6 +298,8 @@ private fun LesonLauncherRoot(
                             state = state,
                             onPlayOrInstallBedrock = onPlayOrInstallBedrock,
                             onDownloadSelectedBedrock = onDownloadSelectedBedrock,
+                            onDownloadFromGooglePlay = onDownloadFromGooglePlay,
+                            onOpenGooglePlayAuth = onOpenGooglePlayAuth,
                             onImportLocalApk = onImportLocalApk,
                             onAddServerToBedrock = { onAddServerToBedrock(state.activeServer) },
                             onSelectBedrockVersion = onSelectBedrockVersion,
@@ -320,6 +335,10 @@ private fun LesonLauncherRoot(
                             onUpdateSettings = onUpdateSettings,
                             onSelectBedrockVersion = onSelectBedrockVersion,
                             onDownloadSelectedBedrock = onDownloadSelectedBedrock,
+                            onDownloadFromGooglePlay = onDownloadFromGooglePlay,
+                            onOpenGooglePlayAuth = onOpenGooglePlayAuth,
+                            onLogoutGooglePlay = onLogoutGooglePlay,
+                            onRequestIgnoreBattery = onRequestIgnoreBattery,
                             onImportLocalApk = onImportLocalApk,
                             onInstallCachedApk = onInstallCachedApk,
                             onClearBedrockCache = onClearBedrockCache,
@@ -389,6 +408,16 @@ private fun LesonLauncherRoot(
                 onSelectAccount = onSelectAccount,
                 onRemoveAccount = onRemoveAccount,
                 onOpenRegister = { onOpenUrl("https://leson-os.online") }
+            )
+        }
+
+        // Google Play Installer Auth Modal
+        if (state.googlePlayModalOpen) {
+            GooglePlayAuthDialog(
+                state = state,
+                onDismiss = onCloseGooglePlayAuth,
+                onSubmitToken = onSubmitGooglePlayToken,
+                onLogoutPlay = onLogoutGooglePlay
             )
         }
     }
