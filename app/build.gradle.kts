@@ -139,7 +139,7 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
 
     // Google Play Store API (AuroraOSS GPlayAPI) for licensed Minecraft Bedrock APK/Split-APK downloads
-    implementation("com.aurora:gplayapi:3.6.4")
+    implementation("com.gitlab.AuroraOSS:gplayapi:3.5.8")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
