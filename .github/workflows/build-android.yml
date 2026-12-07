@@ -84,8 +84,8 @@ jobs:
 
       - name: Build AuroraOSS gplayapi (3.6.4) to mavenLocal
         run: |
-          git clone --depth 1 --branch 3.6.4 https://gitlab.com/AuroraOSS/gplayapi.git /tmp/gplayapi || git clone --depth 1 https://gitlab.com/AuroraOSS/gplayapi.git /tmp/gplayapi
-          cd /tmp/gplayapi && chmod +x gradlew && ./gradlew publishReleasePublicationToMavenLocal --no-daemon
+          git clone --depth 1 https://gitlab.com/AuroraOSS/gplayapi.git /tmp/gplayapi
+          cd /tmp/gplayapi && chmod +x gradlew && ./gradlew publishToMavenLocal --no-daemon
 
       - name: Build signed universal APK
         run: |
