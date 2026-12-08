@@ -11,12 +11,15 @@ import com.lesonos.launcher.data.model.Account
 import com.lesonos.launcher.data.model.ActivityStats
 import com.lesonos.launcher.data.model.AppUpdateInfo
 import com.lesonos.launcher.data.model.AuthResult
+import com.lesonos.launcher.data.model.BedrockGraphicsConfig
+import com.lesonos.launcher.data.model.BedrockPackItem
 import com.lesonos.launcher.data.model.BedrockVersionEntry
 import com.lesonos.launcher.data.model.DistroServer
 import com.lesonos.launcher.data.model.GeyserBedrockStatus
 import com.lesonos.launcher.data.model.GooglePlayAccount
 import com.lesonos.launcher.data.model.InstalledBedrockInfo
 import com.lesonos.launcher.data.model.LauncherSettings
+import com.lesonos.launcher.data.model.LesonPackStatus
 import com.lesonos.launcher.data.model.NewsItem
 import com.lesonos.launcher.data.model.ServerStatus
 import com.lesonos.launcher.data.model.SyncProgress
@@ -24,6 +27,7 @@ import com.lesonos.launcher.data.store.LauncherLogger
 import com.lesonos.launcher.data.store.LauncherStorage
 import com.lesonos.launcher.engine.BedrockKeepAliveService
 import com.lesonos.launcher.engine.BedrockManager
+import com.lesonos.launcher.engine.BedrockPackManager
 import com.lesonos.launcher.engine.DetectedCoreEngine
 import com.lesonos.launcher.engine.GameSyncEngine
 import com.lesonos.launcher.engine.GooglePlayBedrockInstaller
@@ -67,6 +71,9 @@ data class LauncherUiState(
     val cachedBedrockApks: List<File> = emptyList(),
     val installedMods: List<InstalledBedrockMod> = emptyList(),
     val modsLoading: Boolean = false,
+    val lesonPackStatus: LesonPackStatus = LesonPackStatus(),
+    val bedrockPacks: List<BedrockPackItem> = emptyList(),
+    val mojangFolderConnected: Boolean = false,
     val news: List<NewsItem> = emptyList(),
     val activityStats: ActivityStats = ActivityStats(),
     val skinBitmap: Bitmap? = null,
@@ -120,6 +127,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val api = LesonApiClient()
     private val msAuth = MicrosoftAuthClient(api.httpClient)
     val bedrockManager = BedrockManager(application, api.httpClient)
+    val packManager = BedrockPackManager(application, api.httpClient)
     val googlePlayInstaller = GooglePlayBedrockInstaller(application, api.httpClient)
     val modsManager = ModsManager(application, api.httpClient)
     private val syncEngine = GameSyncEngine(application, api.httpClient)
@@ -139,6 +147,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             ?: accounts.firstOrNull()
         val playAccount = storage.loadGooglePlayAccount()
         val settings = storage.loadSettings()
+        val scannedPacks = packManager.scanLibraryPacks(settings.bedrockPacks)
+        val mergedSettings = if (scannedPacks != settings.bedrockPacks) {
+            settings.copy(bedrockPacks = scannedPacks).also { storage.saveSettings(it) }
+        } else settings
 
         _uiState.update {
             it.copy(
@@ -146,20 +158,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 selectedAccount = selected,
                 googlePlayAccount = playAccount,
                 batteryOptimizationIgnored = bedrockManager.isBatteryOptimizationIgnored(),
-                settings = settings,
+                settings = mergedSettings,
                 totalDeviceRamMb = storage.totalDeviceRamMb,
                 installedBedrock = bedrockManager.getInstalledBedrock(),
                 cachedBedrockApks = bedrockManager.listCachedApks(),
                 installedMods = modsManager.listMods(),
+                bedrockPacks = scannedPacks,
+                mojangFolderConnected = packManager.hasMojangFolderAccess(mergedSettings.mojangFolderUri),
                 detectedCores = coreBridge.detectCores(),
                 embeddedJreReady = coreBridge.hasEmbeddedJre25(),
                 deviceAbi = coreBridge.devicePrimaryAbi(),
-                shaderPacks = syncEngine.listShaderPacks(settings.selectedServerId)
+                shaderPacks = syncEngine.listShaderPacks(mergedSettings.selectedServerId)
             )
         }
 
         refreshDistribution()
         refreshBedrockEnvironment()
+        refreshLesonPackStatus()
         refreshNews()
         refreshServerStatus()
         selected?.let { refreshProfileExtras(it) }
@@ -380,6 +395,145 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         else showToast("Установите Minecraft Bedrock для импорта аддонов")
     }
 
+    // === LESONPACK + BEDROCK RESOURCE PACKS & SHADERS (PRE-GAME) ===
+    fun refreshLesonPackStatus() {
+        viewModelScope.launch {
+            val st = packManager.checkLesonPackStatus()
+            val curPacks = packManager.scanLibraryPacks(_uiState.value.settings.bedrockPacks)
+            val mojangOk = packManager.hasMojangFolderAccess(_uiState.value.settings.mojangFolderUri)
+            _uiState.update {
+                it.copy(
+                    lesonPackStatus = st,
+                    bedrockPacks = curPacks,
+                    mojangFolderConnected = mojangOk
+                )
+            }
+        }
+    }
+
+    fun downloadAndInstallLesonPack() {
+        if (_uiState.value.syncProgress.active) return
+        viewModelScope.launch {
+            try {
+                val mcpack = packManager.downloadAndBuildLesonPack { p ->
+                    _uiState.update { it.copy(syncProgress = p) }
+                }
+                val updatedList = packManager.scanLibraryPacks(_uiState.value.settings.bedrockPacks)
+                updateSettings { it.copy(bedrockPacks = updatedList) }
+                val st = packManager.checkLesonPackStatus()
+                _uiState.update { it.copy(lesonPackStatus = st, bedrockPacks = updatedList) }
+
+                // If games/com.mojang is connected, also activate LesonPack pre-game immediately
+                val state = _uiState.value
+                if (state.mojangFolderConnected) {
+                    packManager.applyPreGameConfigToMojang(
+                        state.settings.mojangFolderUri,
+                        state.settings.bedrockGraphics,
+                        updatedList
+                    )
+                }
+
+                // Offer universal native .mcpack import into Minecraft Bedrock
+                if (state.installedBedrock.installed) {
+                    val sent = packManager.sendMcpackToBedrock(mcpack)
+                    if (sent) {
+                        showToast("LesonPack.mcpack загружен и передан в Minecraft Bedrock!")
+                    } else {
+                        showToast("LesonPack.mcpack сохранён — нажмите «В Bedrock» для импорта")
+                    }
+                } else {
+                    showToast("LesonPack.mcpack скачан! Установите Bedrock и нажмите «В Bedrock»")
+                }
+            } catch (e: Exception) {
+                LauncherLogger.error("LesonPack", "Ошибка загрузки LesonPack: ${e.message}")
+                _uiState.update { it.copy(syncProgress = SyncProgress(false)) }
+                showToast("Ошибка LesonPack: ${e.localizedMessage ?: e.message}")
+            }
+        }
+    }
+
+    fun importBedrockPackOrShader(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(modsLoading = true) }
+            val item = packManager.importPackFromUri(uri)
+            val updatedList = packManager.scanLibraryPacks(_uiState.value.settings.bedrockPacks)
+            updateSettings { it.copy(bedrockPacks = updatedList) }
+            _uiState.update { it.copy(modsLoading = false, bedrockPacks = updatedList) }
+            if (item != null) {
+                showToast("Добавлен ${if (item.isShader) "шейдер" else "ресурспак"}: ${item.name}")
+            } else {
+                showToast("Не удалось прочитать файл пакета")
+            }
+        }
+    }
+
+    fun toggleBedrockPack(packId: String, enabled: Boolean) {
+        val updated = _uiState.value.bedrockPacks.map {
+            if (it.id == packId) it.copy(enabled = enabled) else it
+        }
+        updateSettings { it.copy(bedrockPacks = updated) }
+        _uiState.update { it.copy(bedrockPacks = updated) }
+    }
+
+    fun moveBedrockPack(packId: String, delta: Int) {
+        val list = _uiState.value.bedrockPacks.toMutableList()
+        val idx = list.indexOfFirst { it.id == packId }
+        val target = idx + delta
+        if (idx < 0 || target !in list.indices) return
+        val item = list.removeAt(idx)
+        list.add(target, item)
+        updateSettings { it.copy(bedrockPacks = list) }
+        _uiState.update { it.copy(bedrockPacks = list) }
+    }
+
+    fun deleteBedrockPack(pack: BedrockPackItem) {
+        packManager.deletePack(pack)
+        val remaining = _uiState.value.bedrockPacks.filterNot { it.filePath == pack.filePath }
+        updateSettings { it.copy(bedrockPacks = remaining) }
+        _uiState.update { it.copy(bedrockPacks = remaining) }
+        refreshLesonPackStatus()
+        showToast("Удалён пакет: ${pack.name}")
+    }
+
+    fun sendPackToBedrock(pack: BedrockPackItem) {
+        val ok = packManager.sendMcpackToBedrock(File(pack.filePath))
+        if (ok) showToast("Открыт импорт ${pack.name} в Minecraft Bedrock")
+        else showToast("Установите Minecraft Bedrock для импорта .mcpack")
+    }
+
+    fun updateBedrockGraphics(transform: (BedrockGraphicsConfig) -> BedrockGraphicsConfig) {
+        updateSettings { it.copy(bedrockGraphics = transform(it.bedrockGraphics)) }
+    }
+
+    fun onMojangFolderPicked(uri: Uri) {
+        val uriStr = uri.toString()
+        updateSettings { it.copy(mojangFolderUri = uriStr) }
+        val ok = packManager.hasMojangFolderAccess(uriStr)
+        _uiState.update { it.copy(mojangFolderConnected = ok) }
+        if (ok) {
+            LauncherLogger.success("BedrockCfg", "Подключена папка games/com.mojang")
+            showToast("Папка games/com.mojang подключена!")
+            applyBedrockGraphicsAndPacksNow()
+        } else {
+            showToast("Выбрана папка без прав записи. Выберите games/com.mojang")
+        }
+    }
+
+    fun applyBedrockGraphicsAndPacksNow() {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val res = packManager.applyPreGameConfigToMojang(
+                treeUriStr = state.settings.mojangFolderUri,
+                graphics = state.settings.bedrockGraphics,
+                packs = state.bedrockPacks
+            )
+            _uiState.update {
+                it.copy(mojangFolderConnected = packManager.hasMojangFolderAccess(state.settings.mojangFolderUri))
+            }
+            showToast(res.message)
+        }
+    }
+
     fun openAuthModal() {
         _uiState.update {
             it.copy(
@@ -573,6 +727,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(installedBedrock = installed) }
 
         if (installed.installed) {
+            // Silently apply pre-game graphics/shaders & global_resource_packs if games/com.mojang is linked
+            if (state.mojangFolderConnected) {
+                viewModelScope.launch {
+                    packManager.applyPreGameConfigToMojang(
+                        treeUriStr = state.settings.mojangFolderUri,
+                        graphics = state.settings.bedrockGraphics,
+                        packs = state.bedrockPacks
+                    )
+                }
+            }
             val srv = state.activeServer
             val ok = bedrockManager.launchBedrock(
                 serverHost = srv.address,

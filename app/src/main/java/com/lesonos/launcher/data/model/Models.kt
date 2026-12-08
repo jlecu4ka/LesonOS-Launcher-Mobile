@@ -142,6 +142,42 @@ data class InstalledBedrockInfo(
     val versionCode: Long = 0L
 )
 
+data class LesonPackStatus(
+    val downloaded: Boolean = false,
+    val upToDate: Boolean = false,
+    val localSha1: String = "",
+    val remoteSha1: String = "",
+    val sizeBytes: Long = 0L,
+    val localFilePath: String = ""
+)
+
+@Serializable
+data class BedrockPackItem(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val filePath: String,
+    val fileName: String,
+    val version: List<Int> = listOf(1, 0, 0),
+    val isShader: Boolean = false,
+    val isLesonPack: Boolean = false,
+    val enabled: Boolean = true,
+    val sizeBytes: Long = 0L
+)
+
+@Serializable
+data class BedrockGraphicsConfig(
+    /** 0 = Simple (максимум FPS), 1 = Fancy, 2 = Vibrant Visuals / Deferred Shaders (PBR) */
+    val graphicsMode: Int = 1,
+    val viewDistanceChunks: Int = 12,
+    val maxFps: Int = 60,
+    val fancyGraphics: Boolean = true,
+    val smoothLighting: Boolean = true,
+    val fancySkies: Boolean = true,
+    val renderClouds: Boolean = true,
+    val msaaLevel: Int = 2
+)
+
 @Serializable
 data class NewsItem(
     val title: String,
@@ -226,6 +262,9 @@ data class LauncherSettings(
     val voxelTransitionsEnabled: Boolean = true,
     val customBedrockApkUrl: String = "",
     val bedrockCatalogUrl: String = "https://leson-os.online/launcher/bedrock.json",
+    val mojangFolderUri: String = "",
+    val bedrockGraphics: BedrockGraphicsConfig = BedrockGraphicsConfig(),
+    val bedrockPacks: List<BedrockPackItem> = emptyList(),
 
     // Hidden Developer Mode (Java Experiments only when unlocked with Dev Key)
     val devJavaUnlocked: Boolean = false,

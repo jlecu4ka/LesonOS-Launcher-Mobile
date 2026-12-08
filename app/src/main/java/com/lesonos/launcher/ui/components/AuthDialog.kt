@@ -87,7 +87,7 @@ fun AuthDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Вход в LesonOS-MC",
+                        text = "Вход в кабинет LesonOS",
                         color = palette.text,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -103,6 +103,23 @@ fun AuthDialog(
                     ) {
                         Text("✕", color = palette.text, fontSize = 14.sp)
                     }
+                }
+
+                // Clear notice: launcher login ONLY affects launcher profile, NOT in-game Bedrock nickname
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.accent.copy(alpha = 0.09f))
+                        .border(1.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                ) {
+                    Text(
+                        text = "Вход влияет только на профиль в самом лаунчере (скин, ранг, LeCoin, активность). В игре Minecraft Bedrock используется ваш реальный аккаунт Microsoft / Xbox Live — зайти под любым или чужим ником через лаунчер нельзя.",
+                        color = palette.textDim,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
                 }
 
                 // Auth tabs
@@ -219,7 +236,7 @@ fun AuthDialog(
                 } else {
                     if (!showMsWebView) {
                         Text(
-                            text = "Войдите через официальную лицензию Minecraft Java Edition (Microsoft OAuth2 → Xbox Live → XSTS).",
+                            text = "Привязка лицензионного профиля Microsoft / Xbox к кабинету лаунчера (OAuth2 → Xbox Live → XSTS). В самом Minecraft Bedrock вход выполняется внутри игры.",
                             color = palette.textDim,
                             fontSize = 12.sp,
                             lineHeight = 17.sp

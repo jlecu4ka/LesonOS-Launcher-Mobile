@@ -164,11 +164,19 @@ fun ProfileScreen(
                 if (acc == null) {
                     Spacer(Modifier.height(14.dp))
                     NeonPrimaryButton(
-                        text = "ВОЙТИ В LESONOS / MICROSOFT",
+                        text = "ВОЙТИ В КАБИНЕТ LESONOS",
                         onClick = onOpenAuth,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "ℹ Аккаунт в лаунчере отвечает только за отображение профиля, скина, баланса LeCoin и активности. В самой игре Minecraft Bedrock ник задаётся вашим аккаунтом Microsoft / Xbox Live (вход под произвольным ником из лаунчера невозможен).",
+                    color = palette.textMute,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
             }
         }
 

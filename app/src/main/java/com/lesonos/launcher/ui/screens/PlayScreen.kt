@@ -55,6 +55,8 @@ fun PlayScreen(
     onSelectBedrockVersion: (String) -> Unit,
     onToggleAutoConnect: (Boolean) -> Unit,
     onRefreshBedrock: () -> Unit,
+    onDownloadLesonPack: () -> Unit,
+    onOpenPacksAndShaders: () -> Unit,
     onOpenServers: () -> Unit,
     onOpenAllNews: () -> Unit,
     onOpenUrl: (String) -> Unit
@@ -434,6 +436,62 @@ fun PlayScreen(
                             accentBorder = true
                         )
                     }
+                }
+            }
+        }
+
+        // Quick LesonPack & Shaders Card right on PlayScreen
+        item {
+            val lp = state.lesonPackStatus
+            val lpSizeStr = if (lp.sizeBytes > 0) String.format("%.1f МБ", lp.sizeBytes / (1024f * 1024f)) else "~2.6 МБ"
+            val lpBadge = when {
+                lp.downloaded && lp.upToDate -> "АКТУАЛЕН ✓"
+                lp.downloaded -> "ЕСТЬ ОБНОВЛЕНИЕ"
+                else -> "НЕ ЗАГРУЖЕН"
+            }
+            val lpBadgeColor = when {
+                lp.downloaded && lp.upToDate -> palette.success
+                lp.downloaded -> palette.primary
+                else -> palette.accent
+            }
+
+            GlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "LesonPack (Текстуры и 3D-модели)",
+                            color = palette.text,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Официальный ресурспак сервера ($lpSizeStr) • Сборка .mcpack + PBR",
+                            color = palette.textDim,
+                            fontSize = 11.sp
+                        )
+                    }
+                    BadgePill(text = lpBadge, color = lpBadgeColor)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NeonPrimaryButton(
+                        text = if (lp.downloaded && lp.upToDate) "📦 ИМПОРТ LESONPACK" else "⬇ ЗАГРУЗИТЬ LESONPACK",
+                        onClick = onDownloadLesonPack,
+                        enabled = !state.syncProgress.active,
+                        modifier = Modifier.weight(1f)
+                    )
+                    NeonSecondaryButton(
+                        text = "🎨 Шейдеры / Паки",
+                        onClick = onOpenPacksAndShaders,
+                        accentBorder = true
+                    )
                 }
             }
         }

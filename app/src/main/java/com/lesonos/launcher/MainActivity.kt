@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.lesonos.launcher.data.api.LesonApiClient
+import com.lesonos.launcher.data.model.BedrockGraphicsConfig
+import com.lesonos.launcher.data.model.BedrockPackItem
 import com.lesonos.launcher.data.model.DistroServer
 import com.lesonos.launcher.data.model.LauncherSettings
 import com.lesonos.launcher.engine.GameSurfaceActivity
@@ -127,6 +129,22 @@ class MainActivity : ComponentActivity() {
                 if (uri != null) viewModel.importLocalMod(uri)
             }
 
+            val bedrockPackPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri: Uri? ->
+                if (uri != null) viewModel.importBedrockPackOrShader(uri)
+            }
+
+            val mojangFolderPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree()
+            ) { uri: Uri? ->
+                if (uri != null) {
+                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+                    viewModel.onMojangFolderPicked(uri)
+                }
+            }
+
             LesonOSTheme {
                 LesonLauncherRoot(
                     state = state,
@@ -149,6 +167,15 @@ class MainActivity : ComponentActivity() {
                     onImportLocalMod = { modPicker.launch(arrayOf("*/*")) },
                     onInstallGitHubMod = viewModel::installModFromGitHub,
                     onOpenAddonInBedrock = viewModel::openAddonInBedrock,
+                    onDownloadLesonPack = viewModel::downloadAndInstallLesonPack,
+                    onImportBedrockPack = { bedrockPackPicker.launch(arrayOf("*/*")) },
+                    onToggleBedrockPack = viewModel::toggleBedrockPack,
+                    onMoveBedrockPack = viewModel::moveBedrockPack,
+                    onDeleteBedrockPack = viewModel::deleteBedrockPack,
+                    onSendPackToBedrock = viewModel::sendPackToBedrock,
+                    onUpdateBedrockGraphics = viewModel::updateBedrockGraphics,
+                    onLinkMojangFolder = { mojangFolderPicker.launch(null) },
+                    onApplyPreGameConfig = viewModel::applyBedrockGraphicsAndPacksNow,
                     onRefreshDistro = {
                         viewModel.refreshDistribution(showFeedback = true)
                         viewModel.refreshBedrockEnvironment()
@@ -240,6 +267,15 @@ private fun LesonLauncherRoot(
     onImportLocalMod: () -> Unit,
     onInstallGitHubMod: (String, String) -> Unit,
     onOpenAddonInBedrock: (InstalledBedrockMod) -> Unit,
+    onDownloadLesonPack: () -> Unit,
+    onImportBedrockPack: () -> Unit,
+    onToggleBedrockPack: (String, Boolean) -> Unit,
+    onMoveBedrockPack: (String, Int) -> Unit,
+    onDeleteBedrockPack: (BedrockPackItem) -> Unit,
+    onSendPackToBedrock: (BedrockPackItem) -> Unit,
+    onUpdateBedrockGraphics: ((BedrockGraphicsConfig) -> BedrockGraphicsConfig) -> Unit,
+    onLinkMojangFolder: () -> Unit,
+    onApplyPreGameConfig: () -> Unit,
     onRefreshDistro: () -> Unit,
     onRefreshBedrock: () -> Unit,
     onRefreshNews: () -> Unit,
@@ -324,12 +360,23 @@ private fun LesonLauncherRoot(
                             onSelectBedrockVersion = onSelectBedrockVersion,
                             onToggleAutoConnect = onToggleAutoConnect,
                             onRefreshBedrock = onRefreshBedrock,
+                            onDownloadLesonPack = onDownloadLesonPack,
+                            onOpenPacksAndShaders = { navigateToTab(LauncherTab.MODS) },
                             onOpenServers = { navigateToTab(LauncherTab.SERVERS) },
                             onOpenAllNews = { navigateToTab(LauncherTab.NEWS) },
                             onOpenUrl = onOpenUrl
                         )
                         LauncherTab.MODS -> ModsScreen(
                             state = state,
+                            onDownloadLesonPack = onDownloadLesonPack,
+                            onImportBedrockPack = onImportBedrockPack,
+                            onToggleBedrockPack = onToggleBedrockPack,
+                            onMoveBedrockPack = onMoveBedrockPack,
+                            onDeleteBedrockPack = onDeleteBedrockPack,
+                            onSendPackToBedrock = onSendPackToBedrock,
+                            onUpdateBedrockGraphics = onUpdateBedrockGraphics,
+                            onLinkMojangFolder = onLinkMojangFolder,
+                            onApplyPreGameConfig = onApplyPreGameConfig,
                             onToggleMod = onToggleMod,
                             onDeleteMod = onDeleteMod,
                             onImportLocalMod = onImportLocalMod,

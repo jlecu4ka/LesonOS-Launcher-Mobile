@@ -8,8 +8,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val versionNameProp = (project.findProperty("APP_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() } ?: "0.0.3"
-val versionCodeProp = (project.findProperty("APP_VERSION_CODE") as? String)?.toIntOrNull() ?: 3
+val versionNameProp = (project.findProperty("APP_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() } ?: "0.0.4"
+val versionCodeProp = (project.findProperty("APP_VERSION_CODE") as? String)?.toIntOrNull() ?: 4
 
 val keystoreProps = Properties()
 val keystorePropsFile = rootProject.file("keystore.properties")
@@ -137,6 +137,7 @@ dependencies {
     implementation("io.coil-kt:coil-gif:2.7.0")
     implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.documentfile:documentfile:1.0.1")
 
     // Google Play Store API (AuroraOSS GPlayAPI) for licensed Minecraft Bedrock APK/Split-APK downloads
     implementation("com.aurora:gplayapi:+")
