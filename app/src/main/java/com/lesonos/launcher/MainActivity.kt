@@ -513,80 +513,85 @@ private fun TopBrandHeader(
             .fillMaxWidth()
             .background(Color(0xDD08080B))
             .border(width = 0.5.dp, color = palette.border)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
+            modifier = Modifier.weight(1f, fill = false),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.ic_lesonos_logo),
                 contentDescription = "LesonOS",
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(7.dp))
             )
             Text(
-                text = "LESONOS-MC",
+                text = "LESONOS",
                 style = TextStyle(
                     brush = Brush.linearGradient(listOf(palette.primary, palette.accent)),
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.3.sp
-                )
+                    letterSpacing = 1.0.sp
+                ),
+                maxLines = 1,
+                softWrap = false
             )
             BadgePill(text = "v${BuildConfig.VERSION_NAME}", color = palette.primary)
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(palette.glass)
                     .border(1.dp, palette.border, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 StatusDot(online = isOnline)
                 Text(
                     text = if (isOnline) "$curPlayers/$maxPlayers" else "OFF",
                     color = palette.textDim,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(11.dp))
                     .background(palette.card)
-                    .border(1.dp, palette.borderPrimary, RoundedCornerShape(12.dp))
+                    .border(1.dp, palette.borderPrimary, RoundedCornerShape(11.dp))
                     .clickable(onClick = onOpenAuth)
                     .padding(horizontal = 8.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 AsyncImage(
                     model = acc?.avatar ?: LesonApiClient.avatarUrl("Steve"),
                     contentDescription = acc?.displayName ?: "Войти",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(22.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(5.dp))
                 )
                 Text(
-                    text = acc?.displayName ?: "Войти",
+                    text = (acc?.displayName ?: "Войти").let { if (it.length > 10) it.take(9) + "…" else it },
                     color = palette.text,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false
                 )
             }
         }

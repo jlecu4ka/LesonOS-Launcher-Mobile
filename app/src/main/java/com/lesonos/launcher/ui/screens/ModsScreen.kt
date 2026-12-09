@@ -179,18 +179,24 @@ fun ModsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "РЕСУРСПАКИ И ШЕЙДЕРЫ BEDROCK (${state.bedrockPacks.size})",
+                    text = "РЕСУРСПАКИ И ШЕЙДЕРЫ (${state.bedrockPacks.size})",
                     color = palette.textMute,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.8.sp
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "+ Добавить .mcpack / .zip",
+                    text = "+ .mcpack / .zip",
                     color = palette.accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable(onClick = onImportBedrockPack)
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .clickable(onClick = onImportBedrockPack)
+                        .padding(start = 8.dp)
                 )
             }
         }
@@ -465,32 +471,29 @@ private fun BedrockPackCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = pack.name,
-                        color = if (pack.enabled) Color.White else palette.textDim,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    BadgePill(
-                        text = when {
-                            pack.isLesonPack -> "LESONPACK"
-                            pack.isShader -> "ШЕЙДЕР PBR"
-                            else -> "РЕСУРСПАК"
-                        },
-                        color = when {
-                            pack.isLesonPack -> palette.primary
-                            pack.isShader -> palette.accent2
-                            else -> palette.accent
-                        }
-                    )
-                }
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = pack.name,
+                    color = if (pack.enabled) Color.White else palette.textDim,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Spacer(Modifier.height(4.dp))
+                BadgePill(
+                    text = when {
+                        pack.isLesonPack -> "LESONPACK"
+                        pack.isShader -> "ШЕЙДЕР PBR"
+                        else -> "РЕСУРСПАК"
+                    },
+                    color = when {
+                        pack.isLesonPack -> palette.primary
+                        pack.isShader -> palette.accent2
+                        else -> palette.accent
+                    }
+                )
                 if (pack.description.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(pack.description, color = palette.textDim, fontSize = 11.sp, maxLines = 2)
                 }
                 Spacer(Modifier.height(2.dp))
@@ -498,7 +501,8 @@ private fun BedrockPackCard(
                     text = "${pack.fileName} • ${(pack.sizeBytes / 1024L).coerceAtLeast(1L)} КБ",
                     color = palette.textMute,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp
+                    fontSize = 10.sp,
+                    maxLines = 1
                 )
             }
             Switch(

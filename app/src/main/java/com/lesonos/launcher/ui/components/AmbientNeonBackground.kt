@@ -331,7 +331,9 @@ fun BadgePill(
             color = color,
             fontSize = 10.sp,
             fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.5.sp
+            letterSpacing = 0.4.sp,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

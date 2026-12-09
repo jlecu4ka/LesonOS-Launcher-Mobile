@@ -426,12 +426,28 @@ class BedrockPackManager(
     fun findDirectMojangDir(): File? {
         for (p in DIRECT_MOJANG_PATHS) {
             val f = File(p)
-            if (f.exists() && f.isDirectory && f.canWrite()) return f
+            if (canActuallyWriteMojangDir(f)) return f
         }
         val ext = Environment.getExternalStorageDirectory()
         val candidate = File(ext, "Android/data/com.mojang.minecraftpe/files/games/com.mojang")
-        if (candidate.exists() && candidate.isDirectory && candidate.canWrite()) return candidate
+        if (canActuallyWriteMojangDir(candidate)) return candidate
         return null
+    }
+
+    /**
+     * Real write-probe check: on Android 11+ Scoped Storage, File.canWrite() may falsely return true
+     * on /storage/emulated/0/games/com.mojang even though open() throws EPERM.
+     */
+    private fun canActuallyWriteMojangDir(dir: File): Boolean {
+        if (!dir.exists() || !dir.isDirectory) return false
+        return runCatching {
+            val mcpe = File(dir, "minecraftpe")
+            if (!mcpe.exists() && !mcpe.mkdirs()) return@runCatching false
+            val probe = File(mcpe, ".lesonos_write_probe")
+            probe.writeText("ok")
+            probe.delete()
+            true
+        }.getOrDefault(false)
     }
 
     fun hasMojangFolderAccess(treeUriStr: String): Boolean {
@@ -458,20 +474,29 @@ class BedrockPackManager(
         // 1. Direct File access (Waydroid, Android <=10, or unlocked storage)
         val directDir = findDirectMojangDir()
         if (directDir != null) {
-            return@withContext applyViaDirectFile(directDir, graphics, enabledPacks)
+            val res = runCatching { applyViaDirectFile(directDir, graphics, enabledPacks) }
+            if (res.isSuccess) return@withContext res.getOrThrow()
+            LauncherLogger.warn("BedrockCfg", "Прямая запись заблокирована Android (EPERM): ${res.exceptionOrNull()?.message}")
         }
 
         // 2. SAF DocumentTree access (user-linked games/com.mojang folder)
         if (treeUriStr.isNotBlank()) {
-            val tree = runCatching { DocumentFile.fromTreeUri(context, Uri.parse(treeUriStr)) }.getOrNull()
-            if (tree != null && tree.exists() && tree.canWrite()) {
-                return@withContext applyViaSafTree(tree, graphics, enabledPacks)
+            val safRes = runCatching {
+                val tree = DocumentFile.fromTreeUri(context, Uri.parse(treeUriStr))
+                if (tree != null && tree.exists() && tree.canWrite()) {
+                    applyViaSafTree(tree, graphics, enabledPacks)
+                } else null
+            }
+            val value = safRes.getOrNull()
+            if (value != null) return@withContext value
+            if (safRes.isFailure) {
+                LauncherLogger.warn("BedrockCfg", "SAF запись не удалась: ${safRes.exceptionOrNull()?.message}")
             }
         }
 
         ApplyResult(
             applied = false,
-            message = "Папка games/com.mojang не подключена (ограничение Android Scoped Storage). Настройки сохранены в лаунчере; для паков используйте кнопку «Импорт в Bedrock (.mcpack)»."
+            message = "Android ограничивает прямую запись в games/com.mojang. Используйте кнопку «В Bedrock ↗» — импорт .mcpack работает без прав доступа!"
         )
     }
 

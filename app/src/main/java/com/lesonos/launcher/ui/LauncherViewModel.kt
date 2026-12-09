@@ -415,34 +415,49 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (_uiState.value.syncProgress.active) return
         viewModelScope.launch {
             try {
-                val mcpack = packManager.downloadAndBuildLesonPack { p ->
-                    _uiState.update { it.copy(syncProgress = p) }
+                val curSt = _uiState.value.lesonPackStatus
+                val existingFile = if (curSt.localFilePath.isNotBlank()) File(curSt.localFilePath) else null
+                val mcpack = if (curSt.downloaded && curSt.upToDate && existingFile != null && existingFile.exists()) {
+                    existingFile
+                } else {
+                    packManager.downloadAndBuildLesonPack { p ->
+                        _uiState.update { it.copy(syncProgress = p) }
+                    }
                 }
                 val updatedList = packManager.scanLibraryPacks(_uiState.value.settings.bedrockPacks)
                 updateSettings { it.copy(bedrockPacks = updatedList) }
                 val st = packManager.checkLesonPackStatus()
-                _uiState.update { it.copy(lesonPackStatus = st, bedrockPacks = updatedList) }
-
-                // If games/com.mojang is connected, also activate LesonPack pre-game immediately
-                val state = _uiState.value
-                if (state.mojangFolderConnected) {
-                    packManager.applyPreGameConfigToMojang(
-                        state.settings.mojangFolderUri,
-                        state.settings.bedrockGraphics,
-                        updatedList
+                val mojangOk = packManager.hasMojangFolderAccess(_uiState.value.settings.mojangFolderUri)
+                _uiState.update {
+                    it.copy(
+                        lesonPackStatus = st,
+                        bedrockPacks = updatedList,
+                        mojangFolderConnected = mojangOk
                     )
                 }
 
-                // Offer universal native .mcpack import into Minecraft Bedrock
+                // Best-effort pre-game activation if games/com.mojang is truly writable (never blocks .mcpack import)
+                val state = _uiState.value
+                if (state.mojangFolderConnected) {
+                    runCatching {
+                        packManager.applyPreGameConfigToMojang(
+                            state.settings.mojangFolderUri,
+                            state.settings.bedrockGraphics,
+                            updatedList
+                        )
+                    }
+                }
+
+                // Universal native .mcpack import into Minecraft Bedrock (works on Android 8-16 without EPERM!)
                 if (state.installedBedrock.installed) {
                     val sent = packManager.sendMcpackToBedrock(mcpack)
                     if (sent) {
-                        showToast("LesonPack.mcpack загружен и передан в Minecraft Bedrock!")
+                        showToast("LesonPack.mcpack передан в Minecraft Bedrock!")
                     } else {
-                        showToast("LesonPack.mcpack сохранён — нажмите «В Bedrock» для импорта")
+                        showToast("LesonPack.mcpack сохранён — нажмите «В Bedrock ↗»")
                     }
                 } else {
-                    showToast("LesonPack.mcpack скачан! Установите Bedrock и нажмите «В Bedrock»")
+                    showToast("LesonPack.mcpack готов! Установите Bedrock и нажмите «В Bedrock ↗»")
                 }
             } catch (e: Exception) {
                 LauncherLogger.error("LesonPack", "Ошибка загрузки LesonPack: ${e.message}")
