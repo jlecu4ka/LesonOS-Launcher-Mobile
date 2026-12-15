@@ -415,14 +415,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (_uiState.value.syncProgress.active) return
         viewModelScope.launch {
             try {
-                val curSt = _uiState.value.lesonPackStatus
-                val existingFile = if (curSt.localFilePath.isNotBlank()) File(curSt.localFilePath) else null
-                val mcpack = if (curSt.downloaded && curSt.upToDate && existingFile != null && existingFile.exists()) {
-                    existingFile
-                } else {
-                    packManager.downloadAndBuildLesonPack { p ->
-                        _uiState.update { it.copy(syncProgress = p) }
-                    }
+                packManager.downloadAndBuildLesonPack { p ->
+                    _uiState.update { it.copy(syncProgress = p) }
                 }
                 val updatedList = packManager.scanLibraryPacks(_uiState.value.settings.bedrockPacks)
                 updateSettings { it.copy(bedrockPacks = updatedList) }
@@ -436,28 +430,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
 
-                // Best-effort pre-game activation if games/com.mojang is truly writable (never blocks .mcpack import)
-                val state = _uiState.value
-                if (state.mojangFolderConnected) {
-                    runCatching {
+                // Best-effort pre-game activation if games/com.mojang is writable (never launches Bedrock automatically!)
+                var appliedDirect = false
+                if (mojangOk) {
+                    val res = runCatching {
                         packManager.applyPreGameConfigToMojang(
-                            state.settings.mojangFolderUri,
-                            state.settings.bedrockGraphics,
+                            _uiState.value.settings.mojangFolderUri,
+                            _uiState.value.settings.bedrockGraphics,
                             updatedList
                         )
-                    }
+                    }.getOrNull()
+                    appliedDirect = res?.applied == true
                 }
 
-                // Universal native .mcpack import into Minecraft Bedrock (works on Android 8-16 without EPERM!)
-                if (state.installedBedrock.installed) {
-                    val sent = packManager.sendMcpackToBedrock(mcpack)
-                    if (sent) {
-                        showToast("LesonPack.mcpack передан в Minecraft Bedrock!")
-                    } else {
-                        showToast("LesonPack.mcpack сохранён — нажмите «В Bedrock ↗»")
-                    }
+                if (appliedDirect) {
+                    showToast("LesonPack обновлён и применён в games/com.mojang!")
                 } else {
-                    showToast("LesonPack.mcpack готов! Установите Bedrock и нажмите «В Bedrock ↗»")
+                    showToast("LesonPack скачан! Нажмите «Импорт в Bedrock», когда будете готовы открыть игру.")
                 }
             } catch (e: Exception) {
                 LauncherLogger.error("LesonPack", "Ошибка загрузки LesonPack: ${e.message}")
@@ -465,6 +454,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 showToast("Ошибка LesonPack: ${e.localizedMessage ?: e.message}")
             }
         }
+    }
+
+    fun importLesonPackToBedrock() {
+        val st = _uiState.value.lesonPackStatus
+        val file = if (st.localFilePath.isNotBlank()) File(st.localFilePath) else null
+        if (file == null || !file.exists()) {
+            showToast("Сначала скачайте LesonPack")
+            return
+        }
+        val ok = packManager.sendMcpackToBedrock(file)
+        if (ok) showToast("Открыт импорт LesonPack.mcpack в Minecraft Bedrock")
+        else showToast("Установите Minecraft Bedrock для импорта .mcpack")
+    }
+
+    fun clearLesonPackCache() {
+        packManager.clearLesonPackCache()
+        val remaining = packManager.scanLibraryPacks(_uiState.value.settings.bedrockPacks)
+        updateSettings { it.copy(bedrockPacks = remaining) }
+        viewModelScope.launch {
+            val st = packManager.checkLesonPackStatus()
+            _uiState.update { it.copy(lesonPackStatus = st, bedrockPacks = remaining) }
+        }
+        showToast("Кэш LesonPack очищен. Старые копии внутри Bedrock можно удалить в Настройках → Хранилище.")
     }
 
     fun importBedrockPackOrShader(uri: Uri) {

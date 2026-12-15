@@ -58,6 +58,8 @@ fun ModsScreen(
     state: LauncherUiState,
     // LesonPack + Bedrock Shaders/ResourcePacks + Pre-Game Graphics
     onDownloadLesonPack: () -> Unit,
+    onImportLesonPackToBedrock: () -> Unit,
+    onClearLesonPackCache: () -> Unit,
     onImportBedrockPack: () -> Unit,
     onToggleBedrockPack: (String, Boolean) -> Unit,
     onMoveBedrockPack: (String, Int) -> Unit,
@@ -153,7 +155,7 @@ fun ModsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Включает 3D-модели казино, текстуры сервера и PBR-карты (_n / _s). Лаунчер сам собирает валидный .mcpack и передаёт его в Minecraft Bedrock." +
+                    text = "Скачивание НЕ запускает игру. Каждое обновление получает новый ID, чтобы в Bedrock не было ошибки «Набор уже существует» (при необходимости удалите старую копию в Настройках игры → Хранилище)." +
                         if (lp.remoteSha1.isNotBlank()) " SHA-1: ${lp.remoteSha1.take(8)}" else "",
                     color = palette.textDim,
                     fontSize = 11.sp,
@@ -162,12 +164,30 @@ fun ModsScreen(
                 Spacer(Modifier.height(10.dp))
                 NeonPrimaryButton(
                     text = if (state.syncProgress.active) "⏳ ЗАГРУЗКА LESONPACK..."
-                    else if (lp.downloaded && lp.upToDate) "📦 ПЕРЕДАТЬ LESONPACK.MCPACK В BEDROCK"
-                    else "⬇ СКАЧАТЬ И УСТАНОВИТЬ LESONPACK",
+                    else if (lp.downloaded) "🔄 ОБНОВИТЬ / ПЕРЕСОБРАТЬ LESONPACK"
+                    else "⬇ СКАЧАТЬ LESONPACK",
                     onClick = onDownloadLesonPack,
                     enabled = !state.syncProgress.active,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (lp.downloaded) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NeonSecondaryButton(
+                            text = "📦 Импорт в Bedrock ↗",
+                            onClick = onImportLesonPackToBedrock,
+                            accentBorder = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeonSecondaryButton(
+                            text = "🗑 Очистить кэш",
+                            onClick = onClearLesonPackCache
+                        )
+                    }
+                }
             }
         }
 

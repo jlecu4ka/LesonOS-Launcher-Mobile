@@ -482,8 +482,11 @@ fun PlayScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     NeonPrimaryButton(
-                        text = if (lp.downloaded && lp.upToDate) "📦 ИМПОРТ LESONPACK" else "⬇ ЗАГРУЗИТЬ LESONPACK",
-                        onClick = onDownloadLesonPack,
+                        text = if (lp.downloaded && lp.upToDate) "✓ LESONPACK АКТУАЛЕН • ПАКИ" else "⬇ ЗАГРУЗИТЬ LESONPACK",
+                        onClick = {
+                            if (lp.downloaded && lp.upToDate) onOpenPacksAndShaders()
+                            else onDownloadLesonPack()
+                        },
                         enabled = !state.syncProgress.active,
                         modifier = Modifier.weight(1f)
                     )

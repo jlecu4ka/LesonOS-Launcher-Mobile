@@ -107,6 +107,13 @@ class BedrockPackManager(
         onProgress(SyncProgress(true, "lesonpack", "Проверка актуального LesonPack на leson-os.online...", 8))
         val status = checkLesonPackStatus()
 
+        // Clean stale local LesonPack artifacts before fetching fresh build
+        packsDir.listFiles()?.forEach { f ->
+            if (f.isFile && (f.name.startsWith("LesonPack", ignoreCase = true) || f.name == "lesonpack_src.zip")) {
+                runCatching { f.delete() }
+            }
+        }
+
         // Try direct native .mcpack if server hosts one in future
         val directMcpackOk = runCatching {
             val req = Request.Builder().url(LESONPACK_MCPACK_URL).build()
@@ -182,6 +189,11 @@ class BedrockPackManager(
         val tmp = File(destMcpack.parentFile, "${destMcpack.name}.tmp")
         val itemTextures = JSONObject()
         val addedEntries = mutableSetOf<String>()
+        val shortSha = sha1.take(8).ifBlank { (System.currentTimeMillis() % 1_000_000L).toString() }
+        val headerUuid = UUID.nameUUIDFromBytes("lesonos-lesonpack-bedrock-header-$shortSha".toByteArray()).toString()
+        val moduleUuid = UUID.nameUUIDFromBytes("lesonos-lesonpack-bedrock-mod-$shortSha".toByteArray()).toString()
+        val minorVer = ((System.currentTimeMillis() / 86_400_000L) % 1000).toInt().coerceAtLeast(1)
+        val patchVer = ((shortSha.take(4).toIntOrNull(16) ?: 1) % 30000).coerceAtLeast(1)
 
         ZipFile(srcZip).use { zin ->
             ZipOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { zout ->
@@ -192,21 +204,21 @@ class BedrockPackManager(
                     zout.closeEntry()
                 }
 
-                // 1. Bedrock manifest.json with PBR support (for _n / _s textures in LesonPack)
+                // 1. Bedrock manifest.json with unique per-update UUID + PBR support so Bedrock never flags duplicates
                 val manifest = JSONObject().apply {
                     put("format_version", 2)
                     put("header", JSONObject().apply {
-                        put("name", "§6LesonPack §f(LesonOS-MC)")
-                        put("description", "Официальный ресурспак LesonOS-MC для Bedrock • ${sha1.take(8)}")
-                        put("uuid", LESONPACK_HEADER_UUID)
-                        put("version", JSONArray().put(2).put(0).put(0))
+                        put("name", "§6LesonPack §7($shortSha)")
+                        put("description", "Официальный ресурспак LesonOS-MC для Bedrock • $shortSha")
+                        put("uuid", headerUuid)
+                        put("version", JSONArray().put(2).put(minorVer).put(patchVer))
                         put("min_engine_version", JSONArray().put(1).put(21).put(0))
                     })
                     put("modules", JSONArray().put(JSONObject().apply {
                         put("description", "Текстуры и 3D-элементы LesonOS-MC")
                         put("type", "resources")
-                        put("uuid", LESONPACK_MODULE_UUID)
-                        put("version", JSONArray().put(2).put(0).put(0))
+                        put("uuid", moduleUuid)
+                        put("version", JSONArray().put(2).put(minorVer).put(patchVer))
                     }))
                     put("capabilities", JSONArray().put("pbr"))
                 }
@@ -295,7 +307,7 @@ class BedrockPackManager(
     }
 
     fun scanLibraryPacks(existingOrder: List<BedrockPackItem>): List<BedrockPackItem> {
-        val byPath = existingOrder.associateBy { it.filePath }
+        val freshByPath = mutableMapOf<String, BedrockPackItem>()
         val files = packsDir.listFiles()
             ?.filter {
                 it.isFile && (it.name.endsWith(".mcpack", true) || it.name.endsWith(".mcaddon", true))
@@ -303,18 +315,23 @@ class BedrockPackManager(
             ?.sortedBy { if (it.name.equals("LesonPack.mcpack", true)) "" else it.name.lowercase() }
             ?: emptyList()
 
+        for (f in files) {
+            freshByPath[f.absolutePath] = inspectPackFile(f)
+        }
+
         val result = mutableListOf<BedrockPackItem>()
-        // Keep existing order first
+        val seenPaths = mutableSetOf<String>()
+        // Keep existing order & enabled toggle, while refreshing changed metadata/UUID (e.g. updated LesonPack)
         for (old in existingOrder) {
-            val f = File(old.filePath)
-            if (f.exists() && f.isFile) {
-                result += old
+            val fresh = freshByPath[old.filePath]
+            if (fresh != null && seenPaths.add(old.filePath)) {
+                result += fresh.copy(enabled = old.enabled)
             }
         }
         // Add newly discovered files
         for (f in files) {
-            if (f.absolutePath !in byPath) {
-                result += inspectPackFile(f)
+            if (seenPaths.add(f.absolutePath)) {
+                freshByPath[f.absolutePath]?.let { result += it }
             }
         }
         return result
@@ -367,7 +384,9 @@ class BedrockPackManager(
             }
         }
 
-        val isLeson = file.name.equals("LesonPack.mcpack", true) || uuid == LESONPACK_HEADER_UUID
+        val isLeson = file.name.equals("LesonPack.mcpack", true) ||
+            uuid == LESONPACK_HEADER_UUID ||
+            name.contains("LesonPack", ignoreCase = true)
         return BedrockPackItem(
             id = uuid,
             name = name,
@@ -388,6 +407,24 @@ class BedrockPackManager(
         if (pack.isLesonPack) lesonPackShaFile.delete()
         if (ok) LauncherLogger.info("Packs", "Удалён пакет: ${pack.name}")
         return ok
+    }
+
+    fun clearLesonPackCache(): Boolean {
+        var deletedAny = false
+        packsDir.listFiles()?.forEach { f ->
+            if (f.isFile && (f.name.startsWith("LesonPack", ignoreCase = true) || f.name == "lesonpack.sha1" || f.name == "lesonpack_src.zip")) {
+                if (f.delete()) deletedAny = true
+            }
+        }
+        findDirectMojangDir()?.let { dir ->
+            File(dir, "resource_packs").listFiles()?.forEach { sub ->
+                if (sub.isDirectory && sub.name.startsWith("leson_")) {
+                    if (sub.deleteRecursively()) deletedAny = true
+                }
+            }
+        }
+        LauncherLogger.info("LesonPack", "Локальный кэш LesonPack очищен.")
+        return deletedAny
     }
 
     /**
@@ -513,6 +550,13 @@ class BedrockPackManager(
         val existingText = if (optionsFile.exists()) optionsFile.readText() else ""
         optionsFile.writeText(patchBedrockOptionsTxt(existingText, graphics))
 
+        // Purge old launcher-managed leson_* folders first so stale LesonPack copies don't pile up
+        rpDir.listFiles()?.forEach { sub ->
+            if (sub.isDirectory && sub.name.startsWith("leson_")) {
+                runCatching { sub.deleteRecursively() }
+            }
+        }
+
         // Extract enabled packs & write global_resource_packs.json
         val activeArr = JSONArray()
         for (pack in enabledPacks) {
@@ -553,6 +597,17 @@ class BedrockPackManager(
         if (optDoc != null) {
             context.contentResolver.openOutputStream(optDoc.uri, "wt")?.use { out ->
                 out.write(patchBedrockOptionsTxt(existingText, graphics).toByteArray(Charsets.UTF_8))
+            }
+        }
+
+        // Clean up stale leson_* pack folders via SAF if resource_packs is accessible
+        runCatching {
+            val keepNames = enabledPacks.map { "leson_${it.id.take(8)}" }.toSet()
+            mojangTree.findFile("resource_packs")?.listFiles()?.forEach { entry ->
+                val n = entry.name.orEmpty()
+                if (entry.isDirectory && n.startsWith("leson_") && n !in keepNames) {
+                    entry.delete()
+                }
             }
         }
 
